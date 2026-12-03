@@ -8,19 +8,22 @@ export interface Features {
   courses: boolean;
   /** A part of a split article as an entry of its own (G-387 (a); the switch `article_parts`). */
   articleParts: boolean;
+  /** The exam traces and the correction package (the switch `lingo_traces`). */
+  traces: boolean;
 }
 
 /** Everything off when the server cannot say: a tool is listed only on the server's word (fail closed). */
 export async function readFeatures(config: McpConfig): Promise<Features> {
-  const off = { glosses: false, courses: false, articleParts: false };
+  const off = { glosses: false, courses: false, articleParts: false, traces: false };
   try {
     const response = await fetch(`${config.apiBase}/features`, { signal: AbortSignal.timeout(5_000) });
     if (!response.ok) return off;
-    const body = (await response.json()) as { assistantGlosses?: unknown; assistantPassages?: unknown; lingoCourses?: unknown; articleParts?: unknown };
+    const body = (await response.json()) as { assistantGlosses?: unknown; assistantPassages?: unknown; lingoCourses?: unknown; articleParts?: unknown; lingoTraces?: unknown };
     return {
       glosses: body.assistantGlosses === true && body.assistantPassages === true,
       courses: body.lingoCourses === true,
       articleParts: body.articleParts === true,
+      traces: body.lingoTraces === true,
     };
   } catch {
     return off;
