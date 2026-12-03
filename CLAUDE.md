@@ -64,7 +64,8 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   with the norms and decisions in words and the notes, without checking the
   references with other tools first (VisuaLex checks them at the source), and that
   reading sources outside a dossier is another server's job — so a client with
-  both does not bounce.
+  both does not bounce. While the traces are on, two more lines are appended (`TRACES_INSTRUCTIONS`): the
+  instructions never name a tool the session lacks.
 - **Authentication** (`src/auth.ts`) — every request's bearer token is
   introspected at `apps/server`'s `/oauth/introspect` with the server's own
   credential (`mcp-omnilex`, `MCP_CLIENT_SECRET`); it must be active and its
@@ -73,10 +74,10 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   the protected resource metadata (RFC 9728,
   `/.well-known/oauth-protected-resource/mcp`). A tool whose scope the token
   lacks: 403 `insufficient_scope` (`TOOL_SCOPES` in `src/tools/dossier.ts`,
-  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`; `lingolex_salva_card`
+  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`, `TRACE_TOOL_SCOPES`; `lingolex_salva_card`
   with a `modulo` also needs `lingo:courses:write`),
   decided before the request reaches the tools. A client signing in asks for every scope but `content:delete`
-  (`ALL_SCOPES` in `src/server.ts`), the courses' two included whether or not their switch is on.
+  (`ALL_SCOPES` in `src/server.ts`), the courses' two and `lingo:traces:read` included whether or not their switch is on.
 - **Calling the API** (`src/exchange.ts`) — `callApi` exchanges the client's
   token for a two-minute API token for every call (RFC 8693), with the
   narrowest scope, and maps the API's 400/401/403/404/409/429/503 to Italian
@@ -236,6 +237,17 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   from LibreLex first. Nothing edits, withdraws or deletes a course or a module (G-377, Q9): a correction is a new module with
   `sostituisceId`. The definitions' size is held by `tests/courses.test.ts`: with the switch on they pass §10.6's
   18,000 characters, an overshoot accepted until the groups of 1b keep the courses for those who use them (G-391).
+- **Exam traces** (`src/tools/traces.ts`; spec `docs/superpowers/specs/2026-12-03-learn-exam-traces-design.md` in
+  lexcraft-core, part 1a) — listed only while `apps/server`'s `GET /features` says `lingoTraces: true` (the switch
+  `lingo_traces`, asked with the others at each session's start, closed when it cannot say); scope
+  `lingo:traces:read`, read-only, no tool writes. `lingolex_tracce` (the bank, 20 a page, filters `materia`, `prova`,
+  `atto`, mapped to the core's enum names; `GET /lingo/simulazioni/tracce`), `lingolex_leggi_traccia` (origin,
+  the real test's conditions as the core states them with their source, the text quoted as data; never the key;
+  it tells the model not to help write the essay during a simulation unless asked) and `lingolex_correggi_traccia`
+  (`…/tracce/:id/correzione`, delegated callers only: the core's guide first and unquoted, then origin, trace and
+  key, each quoted as data; a trace with no key says so in words). The tool takes only the trace's id: the
+  essay stays in the conversation and never reaches this server. This server holds no legal fact of its own: the
+  guide, the origin labels, the duration and the admitted texts all come from the core.
 - **Hardening** — binds to `127.0.0.1` by default. On every bind it refuses a
   `Host` other than `MCP_RESOURCE`'s hostname or the loopback names (DNS
   rebinding; the port does not count). It refuses a browser `Origin` not in
