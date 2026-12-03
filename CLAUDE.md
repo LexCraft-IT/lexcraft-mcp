@@ -64,7 +64,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   with the norms and decisions in words and the notes, without checking the
   references with other tools first (VisuaLex checks them at the source), and that
   reading sources outside a dossier is another server's job — so a client with
-  both does not bounce. While the traces are on, two more lines are appended (`TRACES_INSTRUCTIONS`): the
+  both does not bounce. While the traces are on, one more line is appended (`TRACES_INSTRUCTIONS`, still under 600 in all): the
   instructions never name a tool the session lacks.
 - **Authentication** (`src/auth.ts`) — every request's bearer token is
   introspected at `apps/server`'s `/oauth/introspect` with the server's own
