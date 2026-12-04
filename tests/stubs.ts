@@ -20,12 +20,12 @@ export interface StubToken {
 export interface Stub {
   tokens: Record<string, StubToken>;
   /** Every request the stub API received: method, path, the bearer it carried, the body. */
-  apiCalls: { method: string; path: string; bearer: string | undefined; body: unknown }[];
+  apiCalls: { method: string; path: string; bearer: string | undefined; body: unknown; query?: Record<string, unknown> }[];
   exchanges: { subject: string; scope: string; audience: string }[];
   /** Override an API answer: return [status, body] or undefined for the default. */
   /** 'drop' closes the connection without an answer (a network failure). */
   /** A promise delays the answer (a slow route). */
-  apiOverride?: (method: string, path: string, body: unknown) => [number, unknown] | 'drop' | undefined | Promise<[number, unknown] | 'drop' | undefined>;
+  apiOverride?: (method: string, path: string, body: unknown, query?: Record<string, unknown>) => [number, unknown] | 'drop' | undefined | Promise<[number, unknown] | 'drop' | undefined>;
   dossiers: {
     id: string;
     name: string;
@@ -43,7 +43,7 @@ export interface Stub {
   }[];
   introspectionDown?: boolean;
   /** What GET /api/features answers (public, asked at each session's start; not recorded in apiCalls). */
-  features?: { assistantPassages?: boolean; assistantGlosses?: boolean; lingoCourses?: boolean; articleParts?: boolean } | 'down';
+  features?: { assistantPassages?: boolean; assistantGlosses?: boolean; lingoCourses?: boolean; articleParts?: boolean; work?: boolean } | 'down';
   /** The user's study cards, as GET /api/lingo/cards answers them. */
   cards: {
     id: string;
@@ -112,8 +112,8 @@ export async function startStubs() {
   });
   as.all(/^\/api\/.*/, async (req, res) => {
     const path = req.path.slice(4);
-    stub.apiCalls.push({ method: req.method, path, bearer: req.headers.authorization?.slice(7), body: req.body });
-    const override = await stub.apiOverride?.(req.method, path, req.body);
+    stub.apiCalls.push({ method: req.method, path, bearer: req.headers.authorization?.slice(7), body: req.body, ...(Object.keys(req.query).length ? { query: req.query } : {}) });
+    const override = await stub.apiOverride?.(req.method, path, req.body, req.query);
     if (override === 'drop') return void req.socket.destroy();
     if (override) return void res.status(override[0]).json(override[1]);
     if (req.method === 'GET' && path === '/dossiers') return void res.json(stub.dossiers);

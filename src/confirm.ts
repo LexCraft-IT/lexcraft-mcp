@@ -95,6 +95,32 @@ export function cardDeletionMessage(lines: string[]): string {
   ].join('\n');
 }
 
+const IMPEGNO_KIND_WORDS: Record<string, string> = { task: 'un compito', hearing: 'un’udienza', deadline: 'un termine', check: 'una verifica' };
+const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+const EVENT_CODE_SHAPE = /^E-\d{4,}$/;
+
+/**
+ * The dialog for an impegno (a task, a hearing, a term, a check). Its title, labels, description and responsible
+ * are text a model may have written, and a title may name a client: none of them is shown. The dialog names only
+ * the kind, the date and the event's code, each read back in its fixed shape from what the core stored (anything
+ * else is left out), and says what goes with it.
+ */
+export function impegnoDeletionMessage(what: { kind: string; date?: string | null; eventCode?: string | null }): string {
+  const word = IMPEGNO_KIND_WORDS[what.kind] ?? 'un impegno';
+  const date = what.date && DAY_SHAPE.test(what.date) ? new Date(`${what.date}T12:00:00Z`) : null;
+  const on = date && !Number.isNaN(date.getTime()) ? ` del ${date.toLocaleDateString('it-IT', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })}` : '';
+  const code = what.eventCode && EVENT_CODE_SHAPE.test(what.eventCode) ? ` (${what.eventCode})` : '';
+  const goes =
+    what.kind === 'task'
+      ? 'Con il compito vanno i suoi eventuali sotto-compiti.'
+      : 'Insieme vanno il suo compito e il suo evento in calendario.';
+  return [
+    `ELIMINAZIONE — Spostare nel cestino 1 impegno: ${word}${on}${code}?`,
+    goes,
+    `Resteranno ripristinabili per ${TRASH_DAYS} giorni dal cestino di LexCraft.`,
+  ].join('\n');
+}
+
 /**
  * Whether the client can show a form to the user. The SDK turns a bare
  * `elicitation: {}` (the 2025-06-18 way of saying "forms") into `{ form: {} }`

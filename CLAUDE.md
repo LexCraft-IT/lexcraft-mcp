@@ -73,7 +73,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   the protected resource metadata (RFC 9728,
   `/.well-known/oauth-protected-resource/mcp`). A tool whose scope the token
   lacks: 403 `insufficient_scope` (`TOOL_SCOPES` in `src/tools/dossier.ts`,
-  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`; `lingolex_salva_card`
+  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`, `IMPEGNI_TOOL_SCOPES`; `lingolex_salva_card`
   with a `modulo` also needs `lingo:courses:write`),
   decided before the request reaches the tools. A client signing in asks for every scope but `content:delete`
   (`ALL_SCOPES` in `src/server.ts`), the courses' two included whether or not their switch is on.
@@ -158,7 +158,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   guessed: the refusal lists the user's dossiers (at most 20, id and name as JSON, never prose: a name may come from another user's environment), so the model
   retries without calling `omnilex_elenca_dossier` first. The text of a norm or a decision leaves only through
   `omnilex_leggi_testo_voce` (below; owners' decision G2, 25 October 2026), the text of a note only under `dossier:text`.
-  **No tool updates or moves; two tools delete, into the trash**:
+  **No tool updates or moves, with one exception: `omnilex_modifica_impegno` (below). Two tools delete, into the trash**:
   `omnilex_elimina_dossier` and `omnilex_elimina_voci_dossier` (1–50 entries).
   Each needs the connection's `content:delete` (read live by `apps/server`;
   without it the tool says where to switch it on), fixes its targets, then asks
@@ -174,7 +174,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   with it («con 3 voci e 3 compiti», from the server's `task_count`; never their titles, which may
   name a client), and that number travels with the move as `taskCount`, so a dossier that gained or
   lost a task meanwhile is a 409 (owner, 20 October 2026). `lingolex_elimina_card` is the third destructive tool
-  (below); `tests/tools.test.ts` fails if any other tool becomes destructive. Adding a tool means adding its route to `apps/server`'s
+  (below), `omnilex_elimina_impegno` the fourth (behind the `work` switch, below); `tests/tools.test.ts` fails if any other tool becomes destructive. Adding a tool means adding its route to `apps/server`'s
   `oauth/delegatedRoutes.ts`, which is a security decision.
 - **An entry's text and the glosses** (`src/tools/glosses.ts`; D7b, spec
   `docs/superpowers/specs/2026-10-23-mcp-next-tools-design.md` §8; D8,
@@ -236,6 +236,32 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   from LibreLex first. Nothing edits, withdraws or deletes a course or a module (G-377, Q9): a correction is a new module with
   `sostituisceId`. The definitions' size is held by `tests/courses.test.ts`: with the switch on they pass §10.6's
   18,000 characters, an overshoot accepted until the groups of 1b keep the courses for those who use them (G-391).
+- **The impegni** (`src/tools/impegni.ts`; draft, spec `docs/superpowers/specs/2026-12-04-mcp-impegni-design.md`, which holds
+  the core's side still to be written) — the app's tasks, hearings, terms and checks, in the app's words: `tipo`
+  (`compito` | `udienza` | `termine` | `verifica`; the core's task | hearing | deadline | check), `titolo`, `priorita` 1–4
+  (1 the most urgent), `etichette`, `responsabile` (a name of the firm's list), `pratica` and `procedimento` (codes, for the
+  three event kinds), `data` and `ora` or a date computed by a rule (`origine`, the event it starts from, and `regola`),
+  `ripetizione`. Five tools, registered in this order: `omnilex_crea_impegno`, `omnilex_modifica_impegno`,
+  `omnilex_completa_impegno`, `omnilex_elimina_impegno`, `omnilex_elenca_impegni`, over lexcraft-core's `/api/work/impegni`.
+  **Architecture, plainly:** `/api/work` is mounted only in the desktop app's local mode and answers 404 online, so these
+  tools work only where this server is pointed at a local core. Whether the hosted server can ever reach it is open for the
+  maintainers; until the core says it has them they are not listed (`GET /features` `work: true`, `src/features.ts`, closed
+  when it cannot say, like the glosses). The scopes `work:read` and `work:write` are not in `ALL_SCOPES` (the core's
+  authorization server does not know them yet, and a sign-in asking for an unknown scope may fail for every client): a call
+  without them is a 403 `insufficient_scope` that asks the client to sign in again with them (the step-up).
+  **`omnilex_modifica_impegno` is the first tool that updates**, and the sentence «No tool updates or moves» above is
+  amended for it alone: it is the app's own edit (`PATCH /impegni/:id`), one transaction in the core that writes the event
+  and its task together, and an event's edit is versioned: the tool reads the impegno first and refuses to touch an event
+  (its title, responsible, date, time, origin or rule) unless the caller passes the `versione` it read with
+  `omnilex_elenca_impegni` and it is still the current one; the same version travels to the core, which checks it again in
+  the transaction. A plain task has no version. It does not change the kind. `omnilex_elimina_impegno` needs the connection's
+  `content:delete` and the elicitation of `src/confirm.ts` like the dossier deletions, with a dialog of its own
+  (`impegnoDeletionMessage`) built from stored data only: the kind, the date and the event's code, and what goes with it
+  (the event and its task; for a plain task its subtasks). **Never a title** (a title may name a client), nor a label, a
+  description or a responsible: the tools can now write them, so none may reach the dialog, an error or a log. Only a
+  `check` repeats; the core refuses a repetition on a hearing or a term with its reason, which the tool passes on. A
+  repeating plain task is completed with the occurrence ticked (`data`). The list is at most 200 rows (`MAX_LISTED`, then
+  `altri`); an event born in the register, with no task of its own, is listed `gestibile: false` and has no id to act by.
 - **Hardening** — binds to `127.0.0.1` by default. On every bind it refuses a
   `Host` other than `MCP_RESOURCE`'s hostname or the loopback names (DNS
   rebinding; the port does not count). It refuses a browser `Origin` not in

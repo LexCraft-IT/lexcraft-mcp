@@ -72,11 +72,31 @@ describe('the tool list', () => {
       'omnilex_leggi_testo_voce',
     ]);
     // Deleting goes to the trash after the user's confirmation (second round, spec §4); nothing updates or moves.
+    // (The impegni tools are behind the `work` switch, off here: the next test lists the server with it on.)
     const destructive = tools.filter((t) => t.annotations?.destructiveHint !== false).map((t) => t.name).sort();
     expect(destructive).toEqual(['lingolex_elimina_card', 'omnilex_elimina_dossier', 'omnilex_elimina_voci_dossier']);
     for (const tool of tools) expect(tool.name).not.toMatch(/spost|modific|aggiorn|update|move/);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort();
     expect(readOnly).toEqual(['lingolex_le_mie_card', 'lingolex_leggi_card', 'lingolex_schema_card', 'omnilex_elenca_dossier', 'omnilex_leggi_dossier', 'omnilex_leggi_file_pratica', 'omnilex_leggi_pratica', 'omnilex_leggi_testo_voce', 'omnilex_stato_account']);
+  });
+
+  it('with the impegni on, adds five tools after the others: of them only the deletion is destructive and only the edit updates', async () => {
+    const before = env.stub.features;
+    const own = new Client({ name: 'work', version: '1.0.0' });
+    try {
+      env.stub.features = { work: true };
+      await own.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: 'Bearer good' } } }));
+      const { tools } = await own.listTools();
+      expect(tools.map((t) => t.name).slice(-5)).toEqual(['omnilex_crea_impegno', 'omnilex_modifica_impegno', 'omnilex_completa_impegno', 'omnilex_elimina_impegno', 'omnilex_elenca_impegni']);
+      // The two guards of the list above, with the two conscious exceptions: the app's own edit of an impegno
+      // (CLAUDE.md, «No tool updates or moves» amended for it) and its deletion into the trash.
+      const destructive = tools.filter((t) => t.annotations?.destructiveHint !== false).map((t) => t.name).sort();
+      expect(destructive).toEqual(['lingolex_elimina_card', 'omnilex_elimina_dossier', 'omnilex_elimina_impegno', 'omnilex_elimina_voci_dossier']);
+      expect(tools.filter((t) => /spost|modific|aggiorn|update|move/.test(t.name)).map((t) => t.name)).toEqual(['omnilex_modifica_impegno']);
+    } finally {
+      env.stub.features = before;
+      await own.close();
+    }
   });
 
   it('says what the server is for at initialize, in under 600 characters, and that sources are read elsewhere', () => {
