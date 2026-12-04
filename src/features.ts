@@ -8,19 +8,22 @@ export interface Features {
   courses: boolean;
   /** A part of a split article as an entry of its own (G-387 (a); the switch `article_parts`). */
   articleParts: boolean;
+  /** The impegni (tasks, hearings, terms, checks), `/api/work`: only a core in the desktop app's local mode has them. */
+  work: boolean;
 }
 
 /** Everything off when the server cannot say: a tool is listed only on the server's word (fail closed). */
 export async function readFeatures(config: McpConfig): Promise<Features> {
-  const off = { glosses: false, courses: false, articleParts: false };
+  const off = { glosses: false, courses: false, articleParts: false, work: false };
   try {
     const response = await fetch(`${config.apiBase}/features`, { signal: AbortSignal.timeout(5_000) });
     if (!response.ok) return off;
-    const body = (await response.json()) as { assistantGlosses?: unknown; assistantPassages?: unknown; lingoCourses?: unknown; articleParts?: unknown };
+    const body = (await response.json()) as { assistantGlosses?: unknown; assistantPassages?: unknown; lingoCourses?: unknown; articleParts?: unknown; work?: unknown };
     return {
       glosses: body.assistantGlosses === true && body.assistantPassages === true,
       courses: body.lingoCourses === true,
       articleParts: body.articleParts === true,
+      work: body.work === true,
     };
   } catch {
     return off;

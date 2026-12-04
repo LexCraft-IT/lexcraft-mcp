@@ -64,7 +64,7 @@ export async function callApi<T>(
   caller: Caller,
   scope: string,
   path: string,
-  init: { method?: 'GET' | 'POST'; body?: unknown; /** What a 404 means for this call, when not "no such dossier". */ notFound?: string;
+  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; /** What a 404 means for this call, when not "no such dossier". */ notFound?: string;
     /** Pass a 403's reason on: the route's own Italian words say what to do. */ forbiddenSays?: boolean;
     /** What a call that got no answer means, when not "try again" (a deletion that may have happened). */ unreachable?: string;
     /**

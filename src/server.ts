@@ -15,6 +15,7 @@ import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE, registerCardTools } from './tools/
 import { COURSE_SCHEMA_TEXT, COURSE_TOOL_SCOPES, registerCourseTools } from './tools/courses.js';
 import { GLOSS_TOOL_SCOPES, registerGlossTools, registerTextTool } from './tools/glosses.js';
 import { PRATICA_TOOL_SCOPES, registerPraticaTools } from './tools/pratica.js';
+import { IMPEGNI_TOOL_SCOPES, registerImpegniTools } from './tools/impegni.js';
 import { readFeatures } from './features.js';
 
 /** Hostnames always accepted besides the endpoint's: the health check calls the loopback. */
@@ -78,7 +79,7 @@ function scopesNeeded(message: unknown): string[] {
   if (!message || typeof message !== 'object') return [];
   const { method, params } = message as { method?: unknown; params?: { name?: unknown; arguments?: { modulo?: unknown } } };
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
-  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? [];
+  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? IMPEGNI_TOOL_SCOPES[params.name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
   if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
@@ -222,6 +223,8 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
         registerTextTool(server, config, runner);
         if (features.glosses) registerGlossTools(server, config, runner);
         if (features.courses) registerCourseTools(server, config, runner);
+        // The impegni, only where the core has them (the desktop app's local mode): last, so the list above does not move.
+        if (features.work) registerImpegniTools(server, config, runner);
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.
