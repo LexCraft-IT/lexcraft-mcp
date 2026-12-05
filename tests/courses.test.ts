@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { rpc, startStubs, type StubCourse } from './stubs.js';
+import { rpc, startStubs, type StubCourse, eraOptions } from './stubs.js';
 
 // Percorsi, M1 (spec 2026-10-23 §9): the course tools over S1's routes, listed only while the server has
 // `lingo_courses` on, on the one consent's two scopes (G-379).
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 async function connect(token = 'all') {
-  const client = new Client({ name: 'test', version: '1' });
+  const client = new Client({ name: 'test', version: '1' }, eraOptions());
   await client.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }

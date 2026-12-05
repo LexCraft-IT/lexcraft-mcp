@@ -5,7 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import { buildServer } from '../build.js';
 import type { McpConfig } from '../config.js';
-import { readFeatures } from '../features.js';
+import type { Features } from '../features.js';
 import type { SessionStore } from './sessions.js';
 
 const sessionNotFound = (res: Response) =>
@@ -22,7 +22,7 @@ const sessionId = (req: Request): string | undefined => {
  * to confirm mid-call, since those revisions have no other way back to the client. The endpoint has already
  * introspected the request's token and set `req.auth`: a session never stands in for authentication.
  */
-export function createLegacyLeg(config: McpConfig, store: SessionStore) {
+export function createLegacyLeg(config: McpConfig, store: SessionStore, features: () => Promise<Features>) {
   return {
     /** A POST of a 2025 client: a request of an open session, or the `initialize` that opens one. */
     async post(req: Request, res: Response, caller: Caller): Promise<void> {
@@ -46,7 +46,7 @@ export function createLegacyLeg(config: McpConfig, store: SessionStore) {
       let transport: NodeStreamableHTTPServerTransport | undefined;
       try {
         // What the server has on, asked once per session (closed when it cannot say).
-        server = buildServer(config, await readFeatures(config));
+        server = buildServer(config, await features());
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.

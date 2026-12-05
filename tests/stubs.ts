@@ -309,7 +309,8 @@ export async function startStubs() {
   const store = new SessionStore();
   const mcpServer: Server = await new Promise((resolve) => {
     // The suites send hundreds of requests from one address: well above the per-address ceiling.
-    const s = createApp(config, { store, requestsPerMinute: 100_000 }).listen(0, '127.0.0.1', () => resolve(s));
+    // The features are asked every time: a test changes them between two requests.
+    const s = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0 }).listen(0, '127.0.0.1', () => resolve(s));
   });
   const mcpUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
   return {
@@ -324,6 +325,15 @@ export async function startStubs() {
     },
   };
 }
+
+/**
+ * Which revision the suite's SDK clients speak in this run. The tool tests run twice (`vitest.config.mts`): as a
+ * 2025 client, over a session, and with `MCP_TEST_ERA=modern` as a client pinned to MCP 2026-07-28, served request
+ * by request. A tool must answer the same on both legs.
+ */
+export const MODERN = process.env.MCP_TEST_ERA === 'modern';
+export const eraOptions = (): { versionNegotiation?: { mode: { pin: '2026-07-28' } } } =>
+  MODERN ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : {};
 
 /** The JSON-RPC message of a response, whether the server answered JSON or an SSE stream. */
 export async function rpcBody(response: Response): Promise<Record<string, unknown>> {

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { startStubs } from './stubs.js';
+import { startStubs, eraOptions } from './stubs.js';
 
 // The MCP server writes no citation of its own: it passes the server's, byte for byte (source
 // convention, plan PR 2). A stub API answers with every decided citation of the golden file
@@ -38,7 +38,7 @@ beforeAll(async () => {
       ...DECISIONS.map((c) => ({ id: c.id, item_type: 'sentenza', title: 'x', citation: c.citation, content: {}, about_item_id: null })),
     ],
   }];
-  client = new Client({ name: 'test-client', version: '1.0.0' });
+  client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(
     new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: 'Bearer good' } } }),
   );

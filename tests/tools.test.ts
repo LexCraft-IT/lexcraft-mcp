@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { startStubs } from './stubs.js';
+import { startStubs, eraOptions } from './stubs.js';
 import { SERVER_INSTRUCTIONS } from '../src/build.js';
 import { TRACES_INSTRUCTIONS } from '../src/tools/traces.js';
 import { PROGRESS } from '../src/tools/dossier.js';
@@ -36,7 +36,7 @@ beforeEach(async () => {
     { id: 'd2', name: 'Doppio', kind: 'studio', items: [] },
     { id: 'd3', name: 'Doppio', items: [] },
   ];
-  client = new Client({ name: 'test-client', version: '1.0.0' });
+  client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(
     new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: 'Bearer good' } } }),
   );
@@ -557,7 +557,7 @@ describe('omnilex_aggiungi_norme_dossier', () => {
 
   it('says a comma adds the part that holds it only while the server stores parts (G-387 (a))', async () => {
     const description = async () => {
-      const own = new Client({ name: 'parts', version: '1.0.0' });
+      const own = new Client({ name: 'parts', version: '1.0.0' }, eraOptions());
       await own.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: 'Bearer good' } } }));
       const { tools } = await own.listTools();
       await own.close();

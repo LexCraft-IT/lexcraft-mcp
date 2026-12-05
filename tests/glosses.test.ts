@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { rpc, startStubs } from './stubs.js';
+import { rpc, startStubs, eraOptions } from './stubs.js';
 
 // D7b and D8: an entry's text and the glosses proposed on it, listed only while the server has glosses on. The tool
 // that proposed coloured passages is gone: highlighting is the user's gesture.
@@ -25,7 +25,7 @@ const TEXT_ANSWER = {
 };
 
 async function connect(token = 'full') {
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }

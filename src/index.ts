@@ -18,8 +18,8 @@ sweep.unref();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     clearInterval(sweep);
-    // Open streams (GET) would hold server.close() open: end the sessions first.
-    void app.sessions.closeAll().finally(() => server.close(() => process.exit(0)));
+    // Open streams (a session's GET, a request in flight) would hold server.close() open: end them first.
+    void app.closeLegs().finally(() => server.close(() => process.exit(0)));
     setTimeout(() => process.exit(0), 5000).unref();
   });
 }

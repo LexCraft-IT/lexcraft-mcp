@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { RESOURCE, rpc, rpcBody, startStubs } from './stubs.js';
+import { RESOURCE, rpc, rpcBody, startStubs, eraOptions } from './stubs.js';
 import { createApp } from '../src/server.js';
 import { readConfig } from '../src/config.js';
 
@@ -38,7 +38,7 @@ const callTool = (name: string, args: Record<string, unknown> = {}) => ({
 });
 
 async function connect(token = 'good') {
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(
     new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
   );
@@ -122,14 +122,27 @@ describe('the traces switch', () => {
 });
 
 describe('the protocol', () => {
-  it('negotiates a client that asks for 2026-07-28 down to 2025-11-25 (Claude Code asks for it first)', async () => {
+  // A 2025 client that knows the name of the new revision offers it in its handshake; a handshake is a 2025
+  // request whatever it offers (MCP 2026-07-28 has none), so the 2025 leg answers with the latest it speaks.
+  it('negotiates a handshake that asks for 2026-07-28 down to 2025-11-25', async () => {
+    const response = await rpc(env.mcpUrl, initialize('2026-07-28'), { authorization: 'Bearer good' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('mcp-session-id')).toBeTruthy();
+    const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
+    expect(body.result.protocolVersion).toBe('2025-11-25');
+  });
+
+  // The two revisions are never mixed: a handshake under a header that names the new revision is neither, and
+  // is refused rather than guessed at (the SDK's rule). No session is opened for it.
+  it('refuses a handshake sent under the new revision’s header', async () => {
+    const before = env.store.size();
     const response = await rpc(env.mcpUrl, initialize('2026-07-28'), {
       authorization: 'Bearer good',
       'mcp-protocol-version': '2026-07-28',
     });
-    expect(response.status).toBe(200);
-    const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
-    expect(body.result.protocolVersion).toBe('2025-11-25');
+    expect(response.status).toBe(400);
+    expect(response.headers.get('mcp-session-id')).toBeNull();
+    expect(env.store.size()).toBe(before);
   });
 
   it('serves the SDK client end to end', async () => {
@@ -304,7 +317,7 @@ describe('exposure (production stack)', () => {
   it('takes the token audience as the server stores it, whatever the case of the configured host', async () => {
     const { url, server } = await listen(createApp({ ...env.config, resource: 'http://LocalHost:3002/mcp' }));
     try {
-      const client = new Client({ name: 'test-client', version: '1.0.0' });
+      const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
       await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: 'Bearer good' } } }));
       expect((await client.listTools()).tools.length).toBeGreaterThan(0);
       await client.close();

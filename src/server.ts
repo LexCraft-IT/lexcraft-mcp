@@ -1,11 +1,13 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { hostHeaderValidation } from '@modelcontextprotocol/node';
+import { hostHeaderValidation, toWebRequest } from '@modelcontextprotocol/node';
 import { rateLimit } from 'express-rate-limit';
-import type { AuthInfo } from '@modelcontextprotocol/server';
+import { isLegacyRequest, type AuthInfo } from '@modelcontextprotocol/server';
 import { authenticate, authInfoFor, type Caller } from './auth.js';
 import type { McpConfig } from './config.js';
+import { createFeaturesReader } from './features.js';
 import { createLegacyLeg } from './legacy/leg.js';
 import { SessionStore } from './legacy/sessions.js';
+import { createModernLeg } from './modern.js';
 import { TOOL_SCOPES } from './tools/dossier.js';
 import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE } from './tools/cards.js';
 import { COURSE_TOOL_SCOPES } from './tools/courses.js';
@@ -55,15 +57,24 @@ function scopesNeeded(message: unknown): string[] {
 type AuthedRequest = Request & { auth?: AuthInfo };
 
 /**
- * The MCP server (spec section 6; sessions: second round, §4.5): Streamable
- * HTTP on one endpoint, behind the authorization server. A session starts at
- * `initialize` and belongs to the user and grant of its token; it is what lets
- * a tool ask the user to confirm mid-call. Every request is introspected,
- * session or not. No token: 401 with the discovery header. A token without the
- * scope a tool needs: 403 `insufficient_scope`. It never reads the database
- * and never forwards the client's token to the API.
+ * The MCP server: Streamable HTTP on one endpoint, behind the authorization server, in two legs (spec
+ * 2026-12-05-mcp-2026-07-28-design, §4.2). A request of MCP 2026-07-28 carries its revision and its client and
+ * is served on its own (`modern.ts`); a client of an earlier revision opens a session at `initialize`
+ * (`legacy/`). Whatever the leg, every request passes here first: the Host and Origin checks, the limit,
+ * introspection, the scope its tool needs. No token: 401 with the discovery header. A token without the scope a
+ * tool needs: 403 `insufficient_scope`. It never reads the database and never forwards the client's token to
+ * the API.
  */
-export function createApp(config: McpConfig, options: { store?: SessionStore; requestsPerMinute?: number } = {}) {
+export function createApp(
+  config: McpConfig,
+  options: {
+    store?: SessionStore;
+    requestsPerMinute?: number;
+    /** How long the API's features are remembered (`features.ts`); the tests ask every time. */
+    featuresFreshMs?: number;
+    featuresStaleMs?: number;
+  } = {},
+) {
   const store = options.store ?? new SessionStore();
   const app = express();
   app.disable('x-powered-by');
@@ -132,7 +143,9 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
     return undefined;
   }
 
-  const legacy = createLegacyLeg(config, store);
+  const features = createFeaturesReader(config, { freshMs: options.featuresFreshMs, staleMs: options.featuresStaleMs });
+  const legacy = createLegacyLeg(config, store, features);
+  const modern = createModernLeg(config, features);
 
   const failed = (res: Response, error: unknown) => {
     console.error('[mcp] request failed:', error instanceof Error ? error.message : 'unknown error');
@@ -163,7 +176,11 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
 
     req.auth = authInfoFor(caller);
     try {
-      await legacy.post(req, res, caller);
+      // The SDK's own test of which revision a request speaks: one with no per-request envelope is a 2025
+      // client's. Everything else is the new leg's, its refusals included (a malformed envelope, a revision
+      // it does not serve): a request that claims the envelope must never be handed to a session.
+      const legacyRequest = await isLegacyRequest(await toWebRequest(req, req.body), req.body);
+      await (legacyRequest ? legacy.post(req, res, caller) : modern.handle(req, res));
     } catch (error) {
       failed(res, error);
     }
@@ -202,5 +219,12 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
     res.status(status).json({ jsonrpc: '2.0', error: { code: status === 500 ? -32603 : -32600, message: status === 500 ? 'Internal error' : 'Invalid Request' }, id: null });
   });
 
-  return Object.assign(app, { sessions: store });
+  return Object.assign(app, {
+    sessions: store,
+    /** Ends what is open on both legs: the sessions' streams, and the new leg's requests in flight. */
+    closeLegs: async (): Promise<void> => {
+      await store.closeAll();
+      await modern.close();
+    },
+  });
 }

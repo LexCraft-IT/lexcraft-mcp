@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { ElicitResult } from '@modelcontextprotocol/client';
-import { startStubs } from './stubs.js';
+import { startStubs, eraOptions } from './stubs.js';
 import { deletionMessage } from '../src/confirm.js';
 
 // Deleting through MCP (second round, spec §4): every deletion asks the user
@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 async function connect(token = 'deleter', elicitation = true) {
-  const client = new Client({ name: 'test', version: '1' }, { capabilities: elicitation ? { elicitation: { form: {} } } : {} });
+  const client = new Client({ name: 'test', version: '1' }, { ...eraOptions(), capabilities: elicitation ? { elicitation: { form: {} } } : {} });
   if (elicitation) {
     client.setRequestHandler('elicitation/create', async (request) => {
       asked.push({ message: request.params.message, requestedSchema: (request.params as { requestedSchema?: unknown }).requestedSchema });
@@ -75,7 +75,7 @@ describe('omnilex_elimina_voci_dossier', () => {
   });
 
   it('a client that can only open links (URL elicitation) is refused too', async () => {
-    const client = new Client({ name: 'test', version: '1' }, { capabilities: { elicitation: { url: {} } } });
+    const client = new Client({ name: 'test', version: '1' }, { ...eraOptions(), capabilities: { elicitation: { url: {} } } });
     await client.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: 'Bearer deleter' } } }));
     const result = await client.callTool({ name: 'omnilex_elimina_voci_dossier', arguments: { dossier: 'Prova', voci: ['i1'] } });
     expect(text(result)).toMatch(/non può chiederti conferma/);
