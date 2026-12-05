@@ -53,7 +53,7 @@ describe('discovery and authentication', () => {
     const header = response.headers.get('www-authenticate') ?? '';
     expect(header).toMatch(/^Bearer /);
     expect(header).toContain('resource_metadata="http://localhost:3002/.well-known/oauth-protected-resource/mcp"');
-    expect(header).toContain('scope="dossier:read dossier:write dossier:text lingo:cards:read lingo:cards:write lingo:courses:read lingo:courses:write"');
+    expect(header).toContain('scope="dossier:read dossier:write dossier:text lingo:cards:read lingo:cards:write lingo:courses:read lingo:courses:write lingo:traces:read"');
   });
 
   it('publishes its protected resource metadata (RFC 9728)', async () => {
@@ -62,7 +62,7 @@ describe('discovery and authentication', () => {
     expect(await response.json()).toEqual({
       resource: RESOURCE,
       authorization_servers: [env.config.issuer],
-      scopes_supported: ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write'],
+      scopes_supported: ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'],
       bearer_methods_supported: ['header'],
       resource_name: 'VisuaLex',
     });
@@ -102,6 +102,23 @@ describe('discovery and authentication', () => {
     expect((await fetch(env.mcpUrl, { headers: { authorization: 'Bearer good' } })).status).toBe(400);
     expect((await fetch(env.mcpUrl, { method: 'DELETE', headers: { authorization: 'Bearer good' } })).status).toBe(400);
     expect((await fetch(env.mcpUrl, { method: 'PUT', headers: { authorization: 'Bearer good' } })).status).toBe(405);
+  });
+});
+
+describe('the traces switch', () => {
+  const TRACE_TOOLS = ['lingolex_tracce', 'lingolex_leggi_traccia', 'lingolex_correggi_traccia'];
+  afterEach(() => {
+    env.stub.features = undefined;
+  });
+
+  it('lists no trace tool while the server cannot say, or says the traces are off', async () => {
+    for (const features of ['down' as const, {}, { lingoTraces: false }]) {
+      env.stub.features = features;
+      const client = await connect();
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names.filter((name) => TRACE_TOOLS.includes(name))).toEqual([]);
+      await client.close();
+    }
   });
 });
 

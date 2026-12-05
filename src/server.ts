@@ -15,6 +15,7 @@ import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE, registerCardTools } from './tools/
 import { COURSE_SCHEMA_TEXT, COURSE_TOOL_SCOPES, registerCourseTools } from './tools/courses.js';
 import { GLOSS_TOOL_SCOPES, registerGlossTools, registerTextTool } from './tools/glosses.js';
 import { PRATICA_TOOL_SCOPES, registerPraticaTools } from './tools/pratica.js';
+import { TRACES_INSTRUCTIONS, TRACE_TOOL_SCOPES, registerTraceTools } from './tools/traces.js';
 import { readFeatures } from './features.js';
 
 /** Hostnames always accepted besides the endpoint's: the health check calls the loopback. */
@@ -28,8 +29,8 @@ const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
 export const REQUESTS_PER_MINUTE = 300;
 // What a client asks for at sign-in; deletion (content:delete) is never asked: the user switches it on in VisuaLex.
 // The courses' two join the one consent (G-379), asked whether or not the server has the courses on: a connection
-// made while they are off needs no new sign-in when they come.
-const ALL_SCOPES = ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write'];
+// made while they are off needs no new sign-in when they come; the same for the traces' (`lingo:traces:read`).
+const ALL_SCOPES = ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'];
 
 /**
  * What the server is for, sent once at `initialize` (MCP `instructions`): a client that also has a
@@ -78,7 +79,7 @@ function scopesNeeded(message: unknown): string[] {
   if (!message || typeof message !== 'object') return [];
   const { method, params } = message as { method?: unknown; params?: { name?: unknown; arguments?: { modulo?: unknown } } };
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
-  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? [];
+  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? TRACE_TOOL_SCOPES[params.name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
   if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
@@ -211,10 +212,12 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
       let server: McpServer | undefined;
       let transport: StreamableHTTPServerTransport | undefined;
       try {
-        server = new McpServer({ name: 'visualex', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
-        // What the server has on, asked once per session (closed when it cannot say): the glosses (D8) and the
-        // courses (Percorsi, M1), whose tools and card parameters are listed only then.
+        // What the server has on, asked once per session (closed when it cannot say): the glosses (D8), the
+        // courses (Percorsi, M1) and the exam traces, whose tools and card parameters are listed only then.
         const features = await readFeatures(config);
+        // The traces' lines only while their tools exist: instructions never name a tool the session lacks.
+        const instructions = features.traces ? `${SERVER_INSTRUCTIONS}${TRACES_INSTRUCTIONS}` : SERVER_INSTRUCTIONS;
+        server = new McpServer({ name: 'visualex', version: '0.1.0' }, { capabilities: { tools: {} }, instructions });
         registerDossierTools(server, config, runner, { articleParts: features.articleParts });
         registerPraticaTools(server, config, runner);
         registerCardTools(server, config, runner, features.courses ? COURSE_SCHEMA_TEXT : undefined);
@@ -222,6 +225,7 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
         registerTextTool(server, config, runner);
         if (features.glosses) registerGlossTools(server, config, runner);
         if (features.courses) registerCourseTools(server, config, runner);
+        if (features.traces) registerTraceTools(server, config, runner);
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.

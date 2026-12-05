@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startStubs } from './stubs.js';
 import { SERVER_INSTRUCTIONS } from '../src/server.js';
+import { TRACES_INSTRUCTIONS } from '../src/tools/traces.js';
 import { PROGRESS } from '../src/tools/dossier.js';
 
 let env: Awaited<ReturnType<typeof startStubs>>;
@@ -83,6 +84,8 @@ describe('the tool list', () => {
     const instructions = client.getInstructions() ?? '';
     expect(instructions).toBe(SERVER_INSTRUCTIONS);
     expect(instructions.length).toBeLessThan(600);
+    // With the traces on, their line is appended: the ceiling holds there too.
+    expect((SERVER_INSTRUCTIONS + TRACES_INSTRUCTIONS).length).toBeLessThan(600);
     expect(instructions).toMatch(/dossier/);
     expect(instructions).toMatch(/altri strumenti/);
   });
