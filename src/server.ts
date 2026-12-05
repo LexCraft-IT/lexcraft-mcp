@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { isLegacyRequest, type AuthInfo } from '@modelcontextprotocol/server';
 import { authenticate, authInfoFor, type Caller } from './auth.js';
 import type { McpConfig } from './config.js';
+import { createConfirmations } from './confirmation.js';
 import { createFeaturesReader } from './features.js';
 import { createLegacyLeg } from './legacy/leg.js';
 import { SessionStore } from './legacy/sessions.js';
@@ -145,7 +146,9 @@ export function createApp(
 
   const features = createFeaturesReader(config, { freshMs: options.featuresFreshMs, staleMs: options.featuresStaleMs });
   const legacy = createLegacyLeg(config, store, features);
-  const modern = createModernLeg(config, features);
+  // One per process: the key that seals a confirmation between two requests, and the confirmations already used.
+  const confirmations = createConfirmations({ ttlMs: config.confirmationTimeoutMs });
+  const modern = createModernLeg(config, features, confirmations);
 
   const failed = (res: Response, error: unknown) => {
     console.error('[mcp] request failed:', error instanceof Error ? error.message : 'unknown error');

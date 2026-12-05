@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { ElicitResult } from '@modelcontextprotocol/client';
-import { startStubs, eraOptions } from './stubs.js';
+import { MODERN, startStubs, eraOptions } from './stubs.js';
 import { deletionMessage } from '../src/confirm.js';
 
 // Deleting through MCP (second round, spec §4): every deletion asks the user
@@ -170,7 +170,10 @@ describe('omnilex_elimina_voci_dossier', () => {
     await client.close();
   });
 
-  it('a user who never answers deletes nothing when the wait ends', async () => {
+  // The next two are a 2025 session's: there the server waits for the answer inside the open call. On MCP 2026-07-28
+  // it does not wait at all (the question is its answer, and a client that never calls again deletes nothing); an
+  // answer that comes after the wait is in tests/deleteRoundTrip.test.ts.
+  it.skipIf(MODERN)('a user who never answers deletes nothing when the wait ends', async () => {
     answer = null;
     const client = await connect();
     const result = await client.callTool({ name: 'omnilex_elimina_voci_dossier', arguments: { dossier: 'Prova', voci: ['i1'] } });
@@ -181,7 +184,7 @@ describe('omnilex_elimina_voci_dossier', () => {
     await client.close();
   });
 
-  it('a question that fails to reach the user says so, and deletes nothing (review of PR 4, M4)', async () => {
+  it.skipIf(MODERN)('a question that fails to reach the user says so, and deletes nothing (review of PR 4, M4)', async () => {
     answer = () => {
       throw new Error('dialog crashed');
     };
@@ -199,7 +202,8 @@ describe('omnilex_elimina_voci_dossier', () => {
     expect(trashCalls()).toEqual([
       expect.objectContaining({ path: '/dossiers/d1/trash-items', bearer: 'api-token-for-content:delete', body: { itemIds: ['i2', 'i1'] } }),
     ]);
-    expect(env.stub.exchanges.map((e) => e.scope)).toEqual(['dossier:read', 'content:delete']);
+    // On MCP 2026-07-28 the call that brings the answer reads the dossier again, to confirm what it would delete now.
+    expect(env.stub.exchanges.map((e) => e.scope)).toEqual(MODERN ? ['dossier:read', 'dossier:read', 'content:delete'] : ['dossier:read', 'content:delete']);
     const answerBody = JSON.parse(text(result));
     expect(answerBody).toMatchObject({ spostate_nel_cestino: 2, non_trovate: [] });
     expect(answerBody.ripristinabili_fino_al).toMatch(/\d{4}/);

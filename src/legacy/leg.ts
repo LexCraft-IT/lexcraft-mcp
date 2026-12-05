@@ -6,6 +6,7 @@ import type { Caller } from '../auth.js';
 import { buildServer } from '../build.js';
 import type { McpConfig } from '../config.js';
 import type { Features } from '../features.js';
+import { pushedForm } from './ask.js';
 import type { SessionStore } from './sessions.js';
 
 const sessionNotFound = (res: Response) =>
@@ -23,6 +24,11 @@ const sessionId = (req: Request): string | undefined => {
  * introspected the request's token and set `req.auth`: a session never stands in for authentication.
  */
 export function createLegacyLeg(config: McpConfig, store: SessionStore, features: () => Promise<Features>) {
+  // A session is asked to confirm with a form pushed inside the open call. The SDK could instead serve these
+  // sessions the question of MCP 2026-07-28 through its shim; it is switched off, so that nothing changes for a
+  // 2025 client (one reading of the data, this server's words when the wait ends), and so that an
+  // `input_required` answered here by mistake fails loudly.
+  const leg = { asker: pushedForm(config.confirmationTimeoutMs), options: { inputRequired: { legacyShim: false } } };
   return {
     /** A POST of a 2025 client: a request of an open session, or the `initialize` that opens one. */
     async post(req: Request, res: Response, caller: Caller): Promise<void> {
@@ -46,7 +52,7 @@ export function createLegacyLeg(config: McpConfig, store: SessionStore, features
       let transport: NodeStreamableHTTPServerTransport | undefined;
       try {
         // What the server has on, asked once per session (closed when it cannot say).
-        server = buildServer(config, await features());
+        server = buildServer(config, await features(), leg);
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.

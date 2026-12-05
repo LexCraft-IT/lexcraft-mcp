@@ -15,6 +15,8 @@ export interface StubToken {
   scope?: string;
   sub?: string;
   grant?: string;
+  /** The connected application the token was issued to (`client_id`); `client-1` when not said. */
+  client?: string;
 }
 
 export interface Stub {
@@ -123,7 +125,7 @@ export async function startStubs() {
     if (!basicOk(req.headers.authorization)) return void res.status(401).json({ error: 'invalid_client' });
     const token = stub.tokens[req.body.token];
     if (!token?.active) return void res.json({ active: false });
-    res.json({ active: true, aud: token.aud ?? RESOURCE, scope: token.scope ?? 'dossier:read dossier:write', sub: token.sub ?? 'user-1', client_id: 'client-1', grant: token.grant ?? 'grant-1' });
+    res.json({ active: true, aud: token.aud ?? RESOURCE, scope: token.scope ?? 'dossier:read dossier:write', sub: token.sub ?? 'user-1', client_id: token.client ?? 'client-1', grant: token.grant ?? 'grant-1' });
   });
   as.post('/oauth/token', (req, res) => {
     if (!basicOk(req.headers.authorization)) return void res.status(401).json({ error: 'invalid_client' });

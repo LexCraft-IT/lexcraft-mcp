@@ -4,8 +4,9 @@ import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
 import { ToolError } from '../errors.js';
 import { callApi } from '../exchange.js';
-import { TRASH_DAYS, canAsk, cardDeletionMessage, confirmWithUser } from '../confirm.js';
-import { CANNOT_ASK, DELETE_SCOPE, NO_PERMISSION, NOT_CONFIRMED, data, restorableUntil, type RunTool } from './dossier.js';
+import { TRASH_DAYS, cardDeletionMessage } from '../confirm.js';
+import { canAsk, type Asker } from '../confirmation.js';
+import { CANNOT_ASK, DELETE_SCOPE, NO_PERMISSION, data, restorableUntil, unlessConfirmed, type RunTool } from './dossier.js';
 
 /**
  * The LingoLex study-card tools (second round, spec §6; the spike plan's Task
@@ -172,7 +173,7 @@ const cardLine = (card: ApiCard): string => {
  * `courseRules`: the rules of a course (`COURSE_SCHEMA_TEXT`), while `apps/server` has the courses on. Then the schema
  * tells them too and a card may name its module and competences (Percorsi, M1); otherwise neither is listed.
  */
-export function registerCardTools(server: McpServer, config: McpConfig, run: RunTool, courseRules?: string): void {
+export function registerCardTools(server: McpServer, config: McpConfig, run: RunTool, asker: Asker, courseRules?: string): void {
   const schemaText = courseRules ? `${SCHEMA_TEXT}\n\n${CARD_COURSE_TEXT}\n\n${courseRules}` : SCHEMA_TEXT;
   server.registerTool(
     'lingolex_schema_card',
@@ -280,7 +281,9 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
     ({ schede }, ctx) =>
       run('lingolex_elimina_card', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
-        if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
+        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        const stale = asker.stale(ctx);
+        if (stale) return unlessConfirmed(stale)!;
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);
         if (missing.length > 0) throw new ToolError(`Schede non trovate: ${missing.join(', ')}. Nulla è stato eliminato.`);
         const community = found.filter((card) => !PERSONAL.has(card.stato));
@@ -292,16 +295,15 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
               : `Queste schede sono state proposte alla community e non si possono eliminare: ${ids}. Nulla è stato eliminato.`,
           );
         }
-        const answer = await confirmWithUser(server, cardDeletionMessage(found.map(cardLine)), {
-          relatedRequestId: ctx.mcpReq.id,
-          timeoutMs: config.confirmationTimeoutMs,
-          signal: ctx.mcpReq.signal,
-        });
-        if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
-        if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });
+        // The confirmation is of exactly these cards, in this order, under this text.
+        const cardIds = found.map((card) => card.id);
+        const unconfirmed = unlessConfirmed(
+          await asker.confirm(ctx, server, { tool: 'lingolex_elimina_card', args: { schede }, ids: cardIds, message: cardDeletionMessage(found.map(cardLine)) }),
+        );
+        if (unconfirmed) return unconfirmed;
         const moved = await callApi<{ moved: string[]; notFound: string[]; notDeletable: string[] }>(config, caller, DELETE_SCOPE, '/lingo/cards/trash', {
           method: 'POST',
-          body: { cardIds: found.map((card) => card.id) },
+          body: { cardIds },
           unreachable: 'VisuaLex non ha risposto e non so se l’eliminazione è avvenuta: controlla il cestino di VisuaLex prima di riprovare.',
         });
         return data({

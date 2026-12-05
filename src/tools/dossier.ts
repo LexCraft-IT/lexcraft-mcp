@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import type { McpServer, CallToolResult, AuthInfo } from '@modelcontextprotocol/server';
+import { isInputRequiredResult } from '@modelcontextprotocol/server';
+import type { McpServer, CallToolResult, AuthInfo, InputRequiredResult } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
 import { NoAnswer, ToolError } from '../errors.js';
 import { callApi } from '../exchange.js';
-import { TRASH_DAYS, canAsk, confirmWithUser, deletionMessage, type Confirmation } from '../confirm.js';
+import { TRASH_DAYS, deletionMessage } from '../confirm.js';
+import { canAsk, type Asker, type Outcome } from '../confirmation.js';
 
 export const DELETE_SCOPE = 'content:delete';
 export const MAX_DELETIONS = 50;
@@ -15,13 +17,35 @@ export const CANNOT_ASK =
   'Questo client non può chiederti conferma, quindi da qui non si elimina nulla. Puoi eliminare dalla pagina della pratica in LexCraft.';
 const NOTHING_DELETED = 'Nulla è stato eliminato: l’eliminazione non è stata confermata.';
 /** What the user reads when the question did not end in a confirmation. */
-export const NOT_CONFIRMED: Record<Exclude<Confirmation, 'confirmed' | 'unsupported'>, string> = {
+export const NOT_CONFIRMED: Record<Extract<Outcome, { kind: 'cancelled' }>['why'], string> = {
   declined: NOTHING_DELETED,
   unticked:
     'Nulla è stato eliminato: hai accettato senza spuntare la casella «Confermo». Per eliminare, chiedilo di nuovo e spunta la casella prima di accettare.',
   timeout: 'Nessuna risposta alla richiesta di conferma in tempo. Nulla è stato eliminato.',
   failed: 'La richiesta di conferma non è arrivata all’utente. Nulla è stato eliminato.',
 };
+/** What the user reads when what came back as a confirmation is not one (MCP 2026-07-28: it travels through the client). */
+export const NOT_A_CONFIRMATION: Record<Extract<Outcome, { kind: 'refused' }>['why'], string> = {
+  invalid: 'La conferma ricevuta non vale per questa richiesta. Nulla è stato eliminato: per eliminare, chiedilo di nuovo.',
+  used: 'Questa conferma è già stata usata. Nulla è stato eliminato ora: controlla il cestino di LexCraft prima di chiederlo di nuovo.',
+};
+
+/**
+ * What a deletion tool answers while it has no confirmation: the question, why the user's answer deleted nothing,
+ * or (thrown) why what came back is not a confirmation. Undefined only when the user confirmed.
+ */
+export function unlessConfirmed(outcome: Outcome): CallToolResult | InputRequiredResult | undefined {
+  switch (outcome.kind) {
+    case 'confirmed':
+      return undefined;
+    case 'ask':
+      return outcome.result;
+    case 'cancelled':
+      return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[outcome.why] });
+    case 'refused':
+      throw new ToolError(NOT_A_CONFIRMATION[outcome.why]);
+  }
+}
 
 /** Until when what goes to the trash today can be restored, in Italian. */
 export const restorableUntil = (): string =>
@@ -220,7 +244,7 @@ const PART_SENTENCE =
  * (G-387 (a), the switch `article_parts`): then a reference with a comma adds
  * the part that holds it, and the two tools that add norms say so.
  */
-export function registerDossierTools(server: McpServer, config: McpConfig, run: RunTool, { articleParts = false } = {}): void {
+export function registerDossierTools(server: McpServer, config: McpConfig, run: RunTool, asker: Asker, { articleParts = false } = {}): void {
   server.registerTool(
     'omnilex_elenca_dossier',
     {
@@ -601,8 +625,10 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
     ({ dossier, voci }, ctx) =>
       run('omnilex_elimina_voci_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
-        // Before reading anything: a client that cannot ask costs nothing (spec §4.1).
-        if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
+        // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
+        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        const stale = asker.stale(ctx);
+        if (stale) return unlessConfirmed(stale)!;
         const found = await findDossier(config, caller, dossier);
         const items = found.items ?? [];
         const wanted = [...new Set(voci)];
@@ -621,9 +647,11 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
           total: targets.length,
           attachedNotesStaying: notesStaying,
         });
-        const answer = await confirmWithUser(server, message, { relatedRequestId: ctx.mcpReq.id, timeoutMs: config.confirmationTimeoutMs, signal: ctx.mcpReq.signal });
-        if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
-        if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });
+        // The confirmation is of exactly this: the tool and its arguments, these targets in this order, this text.
+        const unconfirmed = unlessConfirmed(
+          await asker.confirm(ctx, server, { tool: 'omnilex_elimina_voci_dossier', args: { dossier, voci }, dossierId: found.id, ids: wanted, message }),
+        );
+        if (unconfirmed) return unconfirmed;
         // The delete-scoped token is exchanged only now, after the user's Accept.
         const moved = await callApi<{ moved: string[]; notFound: string[] }>(
           config,
@@ -649,19 +677,23 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
     ({ dossier }, ctx) =>
       run('omnilex_elimina_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
-        // Before reading anything: a client that cannot ask costs nothing (spec §4.1).
-        if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
+        // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
+        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        const stale = asker.stale(ctx);
+        if (stale) return unlessConfirmed(stale)!;
         const found = await findDossier(config, caller, dossier);
         const items = found.items ?? [];
         const taskCount = found.task_count ?? 0;
         const message = deletionMessage({ dossierName: found.name, dossierId: found.id, lines: items.map((item) => entryLine(item, items)), kinds: items.map((item) => item.item_type), total: items.length, wholeDossier: true, tasks: taskCount });
-        const answer = await confirmWithUser(server, message, { relatedRequestId: ctx.mcpReq.id, timeoutMs: config.confirmationTimeoutMs, signal: ctx.mcpReq.signal });
-        if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
-        if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });
+        const itemIds = items.map((item) => item.id);
+        const unconfirmed = unlessConfirmed(
+          await asker.confirm(ctx, server, { tool: 'omnilex_elimina_dossier', args: { dossier }, dossierId: found.id, ids: itemIds, tasks: taskCount, message }),
+        );
+        if (unconfirmed) return unconfirmed;
         // The entries and the number of tasks shown travel with the move: the server refuses it if the dossier changed meanwhile.
         const moved = await callApi<{ itemCount: number; taskCount?: number }>(config, caller, DELETE_SCOPE, `/dossiers/${encodeURIComponent(found.id)}/trash`, {
           method: 'POST',
-          body: { itemIds: items.map((item) => item.id), taskCount },
+          body: { itemIds, taskCount },
           unreachable: UNREACHABLE_AFTER_CONFIRM,
         });
         return data({ dossier_nel_cestino: found.name, voci: moved.itemCount, compiti: moved.taskCount ?? taskCount, ripristinabili_fino_al: restorableUntil() });
@@ -690,9 +722,15 @@ export interface ToolContext {
   mcpReq: { signal: AbortSignal };
 }
 
+/** What a tool answers: its result or, for a deletion that waits for the user, the question (MCP 2026-07-28). */
+export type ToolAnswer = CallToolResult | InputRequiredResult;
+
 /** Runs a tool for the caller of this request (from the SDK's context), logging the outcome. */
 export type RunTool = (
   tool: string,
   ctx: ToolContext,
-  body: (caller: Caller) => Promise<CallToolResult>,
-) => Promise<CallToolResult>;
+  body: (caller: Caller) => Promise<ToolAnswer>,
+) => Promise<ToolAnswer>;
+
+/** Whether a tool's answer is the question to the user rather than a result. */
+export const isQuestion = (answer: ToolAnswer): answer is InputRequiredResult => isInputRequiredResult(answer);

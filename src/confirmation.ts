@@ -127,10 +127,32 @@ export type Outcome =
   | { kind: 'confirmed' }
   /** The question (again): what the tool answers with. */
   | { kind: 'ask'; result: InputRequiredResult }
-  /** The user answered, or did not in time: nothing is deleted. */
-  | { kind: 'cancelled'; why: 'declined' | 'unticked' | 'timeout' }
+  /** The user answered otherwise, did not answer in time, or was never reached: nothing is deleted. */
+  | { kind: 'cancelled'; why: 'declined' | 'unticked' | 'timeout' | 'failed' }
   /** The state does not verify, or was used already: nothing is deleted, and it is said as an error. */
   | { kind: 'refused'; why: 'invalid' | 'used' };
+
+/**
+ * How a leg asks the user to confirm. The tools are written once against this: on MCP 2026-07-28 the question is
+ * the `input_required` answer and the confirmation comes with the next call (`roundTrip`, below); on a 2025
+ * session the form is pushed inside the open call, as it always was (`legacy/ask.ts`).
+ */
+export interface Asker {
+  /** A call that cannot go on whatever it would delete; checked before anything is read. */
+  stale(ctx: ServerContext): Outcome | undefined;
+  /** Asks the user about this operation, or reads the answer this call came with. */
+  confirm(ctx: ServerContext, server: McpServer, operation: Operation): Promise<Outcome>;
+}
+
+/** The form, the same on both legs: one box, unticked, that must be ticked. */
+export const confirmationForm = (message: string) => ({
+  message,
+  requestedSchema: {
+    type: 'object' as const,
+    properties: { [CONFIRM_KEY]: { type: 'boolean' as const, title: CONFIRM_LABEL, default: false } },
+    required: [CONFIRM_KEY],
+  },
+});
 
 const stateOf = (ctx: ServerContext): RoundState | undefined => ctx.mcpReq.requestState<RoundState>();
 
@@ -165,20 +187,17 @@ export async function confirm(ctx: ServerContext, confirmations: Confirmations, 
   return {
     kind: 'ask',
     result: inputRequired({
-      inputRequests: {
-        [CONFIRM_KEY]: inputRequired.elicit({
-          message: operation.message,
-          requestedSchema: {
-            type: 'object',
-            properties: { [CONFIRM_KEY]: { type: 'boolean', title: CONFIRM_LABEL, default: false } },
-            required: [CONFIRM_KEY],
-          },
-        }),
-      },
+      inputRequests: { [CONFIRM_KEY]: inputRequired.elicit(confirmationForm(operation.message)) },
       requestState: await confirmations.mint(digest, ctx),
     }),
   };
 }
+
+/** The asker of MCP 2026-07-28: the question and its answer over two calls, joined by the sealed state. */
+export const roundTrip = (confirmations: Confirmations): Asker => ({
+  stale: staleState,
+  confirm: (ctx, _server, operation) => confirm(ctx, confirmations, operation),
+});
 
 /**
  * Whether the client can show a form to the user. A request of MCP 2026-07-28 says so itself, in its envelope; a
