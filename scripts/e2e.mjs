@@ -8,7 +8,9 @@
  *   E2E_EMAIL=… E2E_PASSWORD=… node scripts/e2e.mjs
  *
  * Optional: VISUALEX_URL (default http://localhost:3001), MCP_URL (default
- * http://localhost:3002/mcp). The user must exist and be active. The script
+ * http://localhost:3002/mcp), MCP_REVISION (`2026-07-28` makes the client speak that
+ * revision, request by request; unset, it is a 2025 client over a session: run it both
+ * ways before a release). The user must exist and be active. The script
  * creates two dossiers, which it moves to the trash at the end, and one connection, which
  * it revokes. Tokens are never printed.
  */
@@ -20,6 +22,12 @@ const MCP = process.env.MCP_URL || 'http://localhost:3002/mcp';
 const EMAIL = process.env.E2E_EMAIL;
 const PASSWORD = process.env.E2E_PASSWORD;
 const REDIRECT = 'http://127.0.0.1:53682/callback';
+// The revision the client speaks: MCP 2026-07-28 when asked, else the 2025 handshake.
+const REVISION = process.env.MCP_REVISION;
+if (REVISION && REVISION !== '2026-07-28') {
+  console.error('MCP_REVISION, when set, is 2026-07-28.');
+  process.exit(2);
+}
 
 if (!EMAIL || !PASSWORD) {
   console.error('E2E_EMAIL and E2E_PASSWORD are required (an active VisuaLex user).');
@@ -97,7 +105,10 @@ must('access and refresh token', tokenResponse.status === 200 && tokens.access_t
 let answer = { action: 'decline' };
 const asked = [];
 const connect = async (token) => {
-  const client = new Client({ name: 'visualex-e2e', version: '1.0.0' }, { capabilities: { elicitation: { form: {} } } });
+  const client = new Client(
+    { name: 'visualex-e2e', version: '1.0.0' },
+    { capabilities: { elicitation: { form: {} } }, ...(REVISION ? { versionNegotiation: { mode: { pin: REVISION } } } : {}) },
+  );
   client.setRequestHandler('elicitation/create', async (request) => {
     asked.push(request.params.message);
     return answer;

@@ -35,9 +35,11 @@ skips. The job «Contract» of CI warns when the submodule is behind lexcraft-co
 
 ## The server
 
-Specs: `docs/superpowers/specs/2026-10-02-mcp-spike-design.md` (phase 1) and
+Specs: `docs/superpowers/specs/2026-10-02-mcp-spike-design.md` (phase 1),
 `docs/superpowers/specs/2026-10-04-mcp-second-round-design.md` (notes,
-sessions, deletion into the trash, cards); plans beside them in
+sessions, deletion into the trash, cards) and
+`docs/superpowers/specs/2026-12-05-mcp-2026-07-28-design.md` (MCP 2026-07-28: the two legs, the
+confirmation over two calls); plans beside them in
 `docs/superpowers/plans/`.
 
 VisuaLex's MCP server: the dossier and LingoLex card tools for an application a user connected
@@ -45,27 +47,42 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
 **no database, no Prisma**, never the Python API. Everything goes through
 `apps/server`.
 
-- **Transport** — Streamable HTTP on one endpoint (`/mcp`), with sessions
-  (`src/sessions.ts`; second-round spec §4.5): stateless cannot ask the user to
-  confirm mid-call (an elicitation needs the client's `initialize` and a stream
-  back), measured on 4 October. A session starts at `initialize`, belongs to the
-  user and grant of its token (a refreshed token of the same grant continues it;
-  any other is a 404), answers on SSE streams; `GET` opens the server-to-client
-  stream, `DELETE` ends it. At most 10 sessions per grant and 20 per user (their
-  own oldest closes), 1000 in the process (a new one gets 503, nobody else's is
-  closed); idle 30 minutes → closed; a restart drops them all and clients open
-  new ones (Claude Code does so by itself). Tools read the caller of their own
-  request (`callerOf`), never the one that opened the session. SDK
-  `@modelcontextprotocol/sdk` pinned at **1.32.0** (serves 2025-11-25 and
-  earlier; a client asking for 2026-07-28, as Claude Code does first, is
-  negotiated down). Bump it in a task of its own. At `initialize` the server
-  sends `instructions` (`SERVER_INSTRUCTIONS` in `src/server.ts`, under 600
-  characters): what it is for, that a dossier is one `omnilex_crea_dossier` call
+- **Transport** — Streamable HTTP on one endpoint (`/mcp`), in two legs (`src/server.ts`; lexcraft-core's
+  `docs/superpowers/specs/2026-12-05-mcp-2026-07-28-design.md`, §4). Every request, whatever it speaks, first
+  passes the same checks, in this order: the Host and Origin, the limit per address, introspection of its token,
+  the scope its tool needs (below). Then the SDK's own test, `isLegacyRequest`, chooses the leg, and the two are
+  never mixed: a request that carries the per-request envelope never reaches a session, even with a live session's
+  id beside it, and a handshake sent under the new revision's header is refused (400), not guessed at.
+  - **MCP 2026-07-28** (`src/modern.ts`): a request carries its revision, its client and its capabilities, and is
+    served by a server built for it and thrown away (`createMcpHandler`, `legacy: 'reject'`). No session, no
+    `GET`, nothing kept between requests but three things of the process: the API's features for a minute
+    (`src/features.ts`: the last good answer stands in for ten minutes while the API cannot say, then everything is
+    off), the key that seals a deletion's confirmation, and the confirmations already used (`src/confirmation.ts`).
+    The instructions travel in `server/discover`; the tools list and `server/discover` carry `ttlMs` 300 000 and
+    `cacheScope` `private`, so a tool switched on in the API shows in a client's list within five minutes.
+  - **MCP 2025-11-25 and earlier** (`src/legacy/`; second-round spec §4.5): sessions, as before the new revision
+    came, because those revisions can ask the user to confirm only inside one. A session starts at `initialize`,
+    belongs to the user and grant of its token (a refreshed token of the same grant continues it; any other is a
+    404), answers on SSE streams; `GET` opens the server-to-client stream, `DELETE` ends it. At most 10 sessions
+    per grant and 20 per user (their own oldest closes), 1000 in the process (a new one gets 503, nobody else's is
+    closed); idle 30 minutes → closed; a restart drops them all and clients open new ones (Claude Code does so by
+    itself). A handshake that asks for 2026-07-28 is negotiated down to 2025-11-25. This leg goes, with
+    `src/legacy/` and its tests, when the clients that need it speak the new revision (decision D1 of the spec).
+
+  One function builds the server for both (`buildServer`, `src/build.ts`): the same tools, in the same order, with
+  the same words; what differs is only how the user is asked to confirm a deletion (`Leg`). Tools read the caller
+  of their own request (`callerOf`), never one that opened a session. The SDK is its v2, pinned exactly:
+  `@modelcontextprotocol/server` **2.4.0** and `@modelcontextprotocol/node` **2.1.2** (the Host check is its
+  guard; the Express adapter is not used), `@modelcontextprotocol/client` 2.4.0 for the tests and the scripts.
+  Bump them in a task of their own. The suite runs the tool tests twice (`vitest.config.mts`): as a 2025 client
+  and as a client pinned to 2026-07-28 (`eraOptions` in `tests/stubs.ts`); a tool must answer the same on both.
+  The `instructions` (`SERVER_INSTRUCTIONS` in `src/build.ts`, under 600
+  characters) say what the server is for, that a dossier is one `omnilex_crea_dossier` call
   with the norms and decisions in words and the notes, without checking the
   references with other tools first (VisuaLex checks them at the source), and that
   reading sources outside a dossier is another server's job — so a client with
   both does not bounce. While the traces are on, one more line is appended (`TRACES_INSTRUCTIONS`, still under 600 in all): the
-  instructions never name a tool the session lacks.
+  instructions never name a tool the server lacks.
 - **Authentication** (`src/auth.ts`) — every request's bearer token is
   introspected at `apps/server`'s `/oauth/introspect` with the server's own
   credential (`mcp-omnilex`, `MCP_CLIENT_SECRET`); it must be active and its
@@ -155,21 +172,39 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   apart; `tests/sourcesGolden.test.ts` passes every decided citation of
   `conventions/sources/golden.json` through the tools byte for byte. Results are data (JSON
   text, compact: indenting cost a quarter more tokens), never instructions to the model. The tools list
-  keeps registration order, in every session. A dossier named by a wrong name is never
+  keeps registration order, on both legs. A dossier named by a wrong name is never
   guessed: the refusal lists the user's dossiers (at most 20, id and name as JSON, never prose: a name may come from another user's environment), so the model
   retries without calling `omnilex_elenca_dossier` first. The text of a norm or a decision leaves only through
   `omnilex_leggi_testo_voce` (below; owners' decision G2, 25 October 2026), the text of a note only under `dossier:text`.
   **No tool updates or moves; two tools delete, into the trash**:
   `omnilex_elimina_dossier` and `omnilex_elimina_voci_dossier` (1–50 entries).
   Each needs the connection's `content:delete` (read live by `apps/server`;
-  without it the tool says where to switch it on), fixes its targets, then asks
-  the user through a form elicitation (`src/confirm.ts`, on the call's own
-  stream, `MCP_CONFIRMATION_TIMEOUT_MS`, 5 minutes) built from stored data
-  only; only Accept with the box ticked exchanges a delete token and moves
-  exactly those ids. Decline, Cancel, an unticked box, a timeout or a client
+  without it the tool says where to switch it on) and a client that said it can show a form, fixes its targets,
+  then asks the user with a form built from stored data only (`src/confirm.ts`, the texts); only Accept with the
+  box ticked exchanges a delete token and moves exactly those ids. Decline, Cancel, an unticked box, no answer
+  within `MCP_CONFIRMATION_TIMEOUT_MS` (5 minutes) or a client
   that declared no elicitation: nothing is deleted, never a fallback (owner's
   decision «B»); an Accept with the box empty is told to tick it, apart from a
-  Decline. The box's label is «Confermo», short enough for a terminal. The
+  Decline. How the form reaches the user is the leg's (`Asker`, `src/confirmation.ts`), and the tools are written
+  once against it. **On a 2025 session** (`src/legacy/ask.ts`) the form is pushed inside the open call, on the
+  call's own stream, and answered before the call goes on; the SDK's shim, which could serve those sessions the
+  new way, is off (`legacyShim: false`). **On MCP 2026-07-28** there is no such push: the tool answers
+  `input_required` with the form, and the client calls it again with the answer. What joins the two calls travels
+  through the client (`requestState`) and comes back as input an attacker may have written, so an answer is a
+  confirmation only if all of this holds (`confirm`): the state verifies under a key made when the process starts
+  and never stored (HMAC-SHA256, the SDK's codec; the server verifies it before any tool sees it, and a tool
+  reads it as sound or not, never as a string); it has not expired; it is bound to the method, the user, the grant
+  and the client of the request that presents it (not to the token: a refreshed one is the same connection); its
+  digest equals the one computed again, on this call, over the tool, its arguments, the targets in order, the
+  tasks and the dialog's text; the answer under the key `conferma` is an Accept with the box ticked; and its
+  identifier was not used before (marked before the delete token is exchanged; of presentations at the same
+  moment one wins). A state that does not verify ends the call before anything is read («non vale per questa
+  richiesta»; an expired one «nessuna risposta … in tempo»); a sound state for another operation, or for data
+  that changed since, is no error: the user is asked about what would go now. The retry reads the targets once
+  more than a session does. One process: the key and the used list are in memory, so a restart voids what was
+  pending, and a second instance would refuse the first's confirmations (the safe side; scaling out moves the
+  confirmation to `apps/server`). `tests/deleteRoundTrip.test.ts` sends by hand what a client could. The
+  box's label is «Confermo», short enough for a terminal. The
   dossier's title (another user's, when it came with an environment) sits in
   «» and is cut at 60 characters. A whole dossier's dialog also says how many planner tasks go
   with it («con 3 voci e 3 compiti», from the server's `task_count`; never their titles, which may
@@ -190,7 +225,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   passages `{ testo 15–2000, nota ≤ 1500, prima?, dopo? }`, no colour; the passages first, so a call refused whole writes
   no general gloss; one outcome per row, no text; one exchanged token with `dossier:write dossier:text`, then one with
   `dossier:write` for the general gloss) is listed only when `apps/server`'s public `GET /features` says
-  `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked once at each session's `initialize` (closed when it cannot say). No tool proposes
+  `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked through `src/features.ts` (once a minute at most; a 2025 session keeps what it was opened with; closed when it cannot say). No tool proposes
   coloured passages any more: `omnilex_evidenzia_passaggi_dossier` is gone (D8, owners, 29 October 2026), highlighting
   is the user's gesture. No tool confirms, validates, edits or removes a gloss: the user does, in VisuaLex. A
   connection made before `dossier:text` existed is asked to sign in again for it (the step-up challenge).
@@ -213,7 +248,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
 - **Gymnasium's courses, «Percorsi»** (`src/tools/courses.ts`; spec
   `docs/superpowers/specs/2026-10-23-gymnasium-courses-design.md` §9, M1, over S1's routes `/lingo/corsi`) —
   listed only while `apps/server`'s `GET /features` says `lingoCourses: true` (the switch `lingo_courses`, asked
-  with the glosses' at each session's start by `src/features.ts`, closed when it cannot say); off, neither the tools
+  with the glosses' by `src/features.ts`, closed when it cannot say); off, neither the tools
   nor `lingolex_salva_card`'s `modulo` and `competenze` nor the courses' rules in `lingolex_schema_card` are listed.
   Scopes `lingo:courses:read` and `lingo:courses:write` on the one consent (G-379: no group of their own until
   #318's groups). `lingolex_crea_percorso` (title, subject, planned modules, competences as plain strings — the server
@@ -239,7 +274,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   18,000 characters, an overshoot accepted until the groups of 1b keep the courses for those who use them (G-391).
 - **Exam traces** (`src/tools/traces.ts`; spec `docs/superpowers/specs/2026-12-03-learn-exam-traces-design.md` in
   lexcraft-core, part 1a) — listed only while `apps/server`'s `GET /features` says `lingoTraces: true` (the switch
-  `lingo_traces`, asked with the others at each session's start, closed when it cannot say); scope
+  `lingo_traces`, asked with the others by `src/features.ts`, closed when it cannot say); scope
   `lingo:traces:read`, read-only, no tool writes. `lingolex_tracce` (the bank, 20 a page, filters `materia`, `prova`,
   `atto`, mapped to the core's enum names; `GET /lingo/simulazioni/tracce`), `lingolex_leggi_traccia` (origin,
   the real test's conditions as the core states them with their source, the text quoted as data; never the key;
