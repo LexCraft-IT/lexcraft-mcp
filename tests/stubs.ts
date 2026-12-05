@@ -2,7 +2,7 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp } from '../src/server.js';
-import { SessionStore } from '../src/sessions.js';
+import { SessionStore } from '../src/legacy/sessions.js';
 import type { McpConfig } from '../src/config.js';
 
 export const RESOURCE = 'http://localhost:3002/mcp';

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { rpc, rpcBody, startStubs } from './stubs.js';
-import { MAX_SESSIONS_PER_GRANT, MAX_SESSIONS_PER_USER, SESSION_IDLE_MS, SessionStore } from '../src/sessions.js';
+import { MAX_SESSIONS_PER_GRANT, MAX_SESSIONS_PER_USER, SESSION_IDLE_MS, SessionStore } from '../src/legacy/sessions.js';
 
 // The MCP server keeps sessions (spec §4.5): the only way it can ask the user
 // to confirm inside a tool call. A session belongs to the user and the grant

@@ -1,6 +1,6 @@
 import type { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import type { McpServer } from '@modelcontextprotocol/server';
-import type { Caller } from './auth.js';
+import type { Caller } from '../auth.js';
 
 /** A session nobody used for this long is closed (spec §4.5). */
 export const SESSION_IDLE_MS = 30 * 60 * 1000;

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { startStubs } from './stubs.js';
-import { SERVER_INSTRUCTIONS } from '../src/server.js';
+import { SERVER_INSTRUCTIONS } from '../src/build.js';
 import { TRACES_INSTRUCTIONS } from '../src/tools/traces.js';
 import { PROGRESS } from '../src/tools/dossier.js';
 
