@@ -31,6 +31,12 @@ import { CONFIRM_LABEL } from './confirm.js';
 export const CONFIRM_KEY = 'conferma';
 /** Identifiers of confirmations already used that are remembered at once; beyond it nothing more is confirmed. */
 export const MAX_USED = 50_000;
+/**
+ * And of one connection (grant) at once: the API lets a connection delete twenty times a day, so one that has
+ * spent twenty confirmations within their short life is refused here, and only that one: it cannot fill the list
+ * for everybody else.
+ */
+export const MAX_USED_PER_GRANT = 20;
 
 /** What the tools read of the state a call came with: sound, or why not. Never the raw string. */
 export type RoundState = { ok: true; jti: string; digest: string } | { ok: false; reason: 'expired' | 'invalid' };
@@ -40,8 +46,12 @@ export interface Confirmations {
   verify(state: string, ctx: ServerContext): Promise<RoundState>;
   /** A state for this digest, bound to the caller of `ctx`'s request. */
   mint(digest: string, ctx: ServerContext): Promise<string>;
-  /** Marks an identifier used: true the first time only. Check and mark are one step. */
-  consume(jti: string): boolean;
+  /**
+   * Marks an identifier used, for the connection (grant) that spends it: `ok` the first time only, then `used`.
+   * `full` when the connection, or the process, already holds as many as it may: nothing is marked. Check and
+   * mark are one step.
+   */
+  consume(jti: string, grantId: string): 'ok' | 'used' | 'full';
   size(): number;
 }
 
@@ -50,8 +60,8 @@ interface Sealed {
   digest: string;
 }
 
-export function createConfirmations(options: { ttlMs: number; now?: () => number; maxUsed?: number }): Confirmations {
-  const { ttlMs, now = Date.now, maxUsed = MAX_USED } = options;
+export function createConfirmations(options: { ttlMs: number; now?: () => number; maxUsed?: number; maxUsedPerGrant?: number }): Confirmations {
+  const { ttlMs, now = Date.now, maxUsed = MAX_USED, maxUsedPerGrant = MAX_USED_PER_GRANT } = options;
   // The codec counts in seconds: a state lives the wait rounded up.
   const ttlSeconds = Math.ceil(ttlMs / 1000);
   const codec = createRequestStateCodec<Sealed>({
@@ -59,16 +69,17 @@ export function createConfirmations(options: { ttlMs: number; now?: () => number
     ttlSeconds,
     // Stored in the state as a keyed tag, never as these values. The token is not part of it: a client that
     // refreshed its token meanwhile is the same caller.
+    // As JSON, each part in its own place: no value of one part can pass for the start of the next.
     bind: (ctx) => {
       const caller = callerOf(ctx);
-      return [ctx.mcpReq.method, caller.userId, caller.grantId, caller.clientId].join('\0');
+      return JSON.stringify([ctx.mcpReq.method, caller.userId, caller.grantId, caller.clientId]);
     },
   });
-  /** jti → when its state can no longer verify, so the identifier need not be remembered. */
-  const used = new Map<string, number>();
+  /** jti → whose it was, and when its state can no longer verify, so the identifier need not be remembered. */
+  const used = new Map<string, { grantId: string; until: number }>();
   const forget = () => {
     const time = now();
-    for (const [jti, until] of used) if (until < time) used.delete(jti);
+    for (const [jti, { until }] of used) if (until < time) used.delete(jti);
   };
 
   return {
@@ -83,11 +94,15 @@ export function createConfirmations(options: { ttlMs: number; now?: () => number
       }
     },
     mint: (digest, ctx) => codec.mint({ jti: randomUUID(), digest }, ctx),
-    consume(jti) {
+    consume(jti, grantId) {
       forget();
-      if (used.has(jti) || used.size >= maxUsed) return false;
-      used.set(jti, now() + ttlSeconds * 1000 + 1000);
-      return true;
+      if (used.has(jti)) return 'used';
+      if (used.size >= maxUsed) return 'full';
+      let own = 0;
+      for (const entry of used.values()) if (entry.grantId === grantId) own += 1;
+      if (own >= maxUsedPerGrant) return 'full';
+      used.set(jti, { grantId, until: now() + ttlSeconds * 1000 + 1000 });
+      return 'ok';
     },
     size: () => used.size,
   };
@@ -129,8 +144,11 @@ export type Outcome =
   | { kind: 'ask'; result: InputRequiredResult }
   /** The user answered otherwise, did not answer in time, or was never reached: nothing is deleted. */
   | { kind: 'cancelled'; why: 'declined' | 'unticked' | 'timeout' | 'failed' }
-  /** The state does not verify, or was used already: nothing is deleted, and it is said as an error. */
-  | { kind: 'refused'; why: 'invalid' | 'used' };
+  /**
+   * The state does not verify, was used already, or cannot be marked used now (too many confirmations at once):
+   * nothing is deleted, and it is said as an error.
+   */
+  | { kind: 'refused'; why: 'invalid' | 'used' | 'busy' };
 
 /** An outcome that ends the call with nothing deleted and nothing asked. */
 export type Unconfirmed = Extract<Outcome, { kind: 'cancelled' | 'refused' }>;
@@ -141,6 +159,11 @@ export type Unconfirmed = Extract<Outcome, { kind: 'cancelled' | 'refused' }>;
  * session the form is pushed inside the open call, as it always was (`legacy/ask.ts`).
  */
 export interface Asker {
+  /**
+   * Whether this client can show a form to the user, by what this leg knows of it: what the request itself says
+   * on MCP 2026-07-28, what the session's handshake said on a 2025 session. Never one for the other.
+   */
+  canAsk(ctx: ServerContext, server: McpServer): boolean;
   /** A call that cannot go on whatever it would delete; checked before anything is read. Never a confirmation. */
   stale(ctx: ServerContext): Unconfirmed | undefined;
   /** Asks the user about this operation, or reads the answer this call came with. */
@@ -178,11 +201,15 @@ export async function confirm(ctx: ServerContext, confirmations: Confirmations, 
   const state = stateOf(ctx);
   const digest = operationDigest(operation);
   if (state?.ok && state.digest === digest) {
-    const answer = inputResponse(ctx.mcpReq.inputResponses, CONFIRM_KEY);
+    // The answer under the form's own key, as a key of its own: `__proto__` in the client's JSON is a key like
+    // any other, and what it holds must not be read as if it were the form's.
+    const responses = ctx.mcpReq.inputResponses;
+    const answer = responses && Object.hasOwn(responses, CONFIRM_KEY) ? inputResponse(responses, CONFIRM_KEY) : { kind: 'missing' as const };
     if (answer.kind === 'elicit') {
       // One state, one answer, whatever it is. Marked before anything is deleted: of two presentations at the
       // same moment, one finds it used.
-      if (!confirmations.consume(state.jti)) return { kind: 'refused', why: 'used' };
+      const marked = confirmations.consume(state.jti, callerOf(ctx).grantId);
+      if (marked !== 'ok') return { kind: 'refused', why: marked === 'used' ? 'used' : 'busy' };
       if (answer.action !== 'accept') return { kind: 'cancelled', why: 'declined' };
       return (answer.content as { [CONFIRM_KEY]?: unknown } | undefined)?.[CONFIRM_KEY] === true ? { kind: 'confirmed' } : { kind: 'cancelled', why: 'unticked' };
     }
@@ -198,20 +225,20 @@ export async function confirm(ctx: ServerContext, confirmations: Confirmations, 
 
 /** The asker of MCP 2026-07-28: the question and its answer over two calls, joined by the sealed state. */
 export const roundTrip = (confirmations: Confirmations): Asker => ({
+  // What the request says of its client, in its envelope: this leg has no session to have said it. (The SDK types
+  // the envelope without its keys.)
+  canAsk: (ctx) => showsForms((ctx.mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY]),
   stale: staleState,
   confirm: (ctx, _server, operation) => confirm(ctx, confirmations, operation),
 });
 
 /**
- * Whether the client can show a form to the user. A request of MCP 2026-07-28 says so itself, in its envelope; a
- * 2025 client said it once, at `initialize`. A bare `elicitation: {}` is the way to say «forms» that came before
- * the modes; a client that can only open links (`{ url: {} }`) cannot.
+ * Whether a client's capabilities say it can show a form to the user. A bare `elicitation: {}` is the way to say
+ * «forms» that came before the modes; a client that can only open links (`{ url: {} }`) cannot. Which
+ * capabilities are the client's is the leg's to say (`Asker.canAsk`).
  */
-export function canAsk(ctx: ServerContext, server: McpServer): boolean {
-  const envelope = ctx.mcpReq.envelope;
-  // A request that declared its own capabilities never borrows a session's.
-  const capabilities = envelope && CLIENT_CAPABILITIES_META_KEY in envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : server.server.getClientCapabilities();
-  const elicitation = (capabilities as { elicitation?: Record<string, unknown> } | undefined)?.elicitation;
-  if (!elicitation || typeof elicitation !== 'object') return false;
-  return Object.keys(elicitation).length === 0 || 'form' in elicitation;
+export function showsForms(capabilities: unknown): boolean {
+  const elicitation = (capabilities as { elicitation?: unknown } | undefined | null)?.elicitation;
+  if (!elicitation || typeof elicitation !== 'object' || Array.isArray(elicitation)) return false;
+  return Object.keys(elicitation).length === 0 || Object.hasOwn(elicitation, 'form');
 }

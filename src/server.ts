@@ -49,7 +49,9 @@ function scopesNeeded(message: unknown): string[] {
   if (!message || typeof message !== 'object') return [];
   const { method, params } = message as { method?: unknown; params?: { name?: unknown; arguments?: { modulo?: unknown } } };
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
-  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? TRACE_TOOL_SCOPES[params.name] ?? [];
+  // A table's own entry only: `constructor` or `toString` is a name a client can send, and every object has one.
+  const name = params.name;
+  const scopes = [TOOL_SCOPES, PRATICA_TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
   if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
@@ -57,19 +59,24 @@ function scopesNeeded(message: unknown): string[] {
 
 type AuthedRequest = Request & { auth?: AuthInfo };
 
-/**
- * Whether a message is the handshake of MCP 2025-11-25 and earlier: an `initialize` that carries no per-request
- * envelope. MCP 2026-07-28 has no handshake, so such a request is a 2025 client's whatever else comes with it.
- * The SDK's own test would refuse one sent under a header that names the new revision (as neither); it is served
- * as before instead, negotiated down, so that a client that connected yesterday still does. An `initialize` that
- * does carry the envelope is not a handshake: it goes to the new leg, which has no such method.
- */
-const isHandshake = (body: unknown): boolean => {
-  const { method, params } = body as { method?: unknown; params?: { _meta?: unknown } };
-  if (method !== 'initialize') return false;
-  const meta = params?._meta;
-  return !(meta && typeof meta === 'object' && PROTOCOL_VERSION_META_KEY in meta);
+/** Whether a message claims to be of MCP 2026-07-28: it names a protocol revision in its own `_meta`. */
+const claimsEnvelope = (body: unknown): boolean => {
+  const meta = (body as { params?: { _meta?: unknown } }).params?._meta;
+  return Boolean(meta) && typeof meta === 'object' && Object.hasOwn(meta as object, PROTOCOL_VERSION_META_KEY);
 };
+
+/**
+ * Which leg serves a request. One that claims the envelope is the new leg's, always, its refusals included (a
+ * malformed envelope, a revision it does not serve): it must never be handed to a session. Of the rest, the
+ * handshake (`initialize`) is a 2025 client's whatever header it comes under: MCP 2026-07-28 has none, and the
+ * SDK's own test would refuse one sent under a header that names the new revision, which a client that connected
+ * yesterday may still send; it is served as before, negotiated down. Everything else is the SDK's test to say.
+ */
+async function isForSession(req: Request): Promise<boolean> {
+  if (claimsEnvelope(req.body)) return false;
+  if ((req.body as { method?: unknown }).method === 'initialize') return true;
+  return isLegacyRequest(await toWebRequest(req, req.body), req.body);
+}
 
 /**
  * The MCP server: Streamable HTTP on one endpoint, behind the authorization server, in two legs (spec
@@ -88,6 +95,8 @@ export function createApp(
     /** How long the API's features are remembered (`features.ts`); the tests ask every time. */
     featuresFreshMs?: number;
     featuresStaleMs?: number;
+    /** Confirmations one connection may spend at once (`confirmation.ts`); the suites spend hundreds in seconds. */
+    confirmationsPerGrant?: number;
   } = {},
 ) {
   const store = options.store ?? new SessionStore();
@@ -103,6 +112,11 @@ export function createApp(
   // (a rebinding page sends its own hostname, never these). On every bind.
   const hostAllowed = hostHeaderValidation([...new Set([new URL(config.resource).hostname, ...LOOPBACK_NAMES])]);
   app.use((req, res, next) => {
+    // A Host is a name and a port. Anything more (`user@name` parses to the name, and would pass the guard) is refused.
+    if (!/^[A-Za-z0-9.\-:[\]]*$/.test(req.headers.host ?? '')) {
+      res.status(403).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Invalid Host header' }, id: null });
+      return;
+    }
     // The guard answers 403 itself when the Host is not one of ours.
     if (hostAllowed(req, res)) next();
   });
@@ -161,11 +175,12 @@ export function createApp(
   const features = createFeaturesReader(config, { freshMs: options.featuresFreshMs, staleMs: options.featuresStaleMs });
   const legacy = createLegacyLeg(config, store);
   // One per process: the key that seals a confirmation between two requests, and the confirmations already used.
-  const confirmations = createConfirmations({ ttlMs: config.confirmationTimeoutMs });
+  const confirmations = createConfirmations({ ttlMs: config.confirmationTimeoutMs, maxUsedPerGrant: options.confirmationsPerGrant });
   const modern = createModernLeg(config, features, confirmations);
 
   const failed = (res: Response, error: unknown) => {
-    console.error('[mcp] request failed:', error instanceof Error ? error.message : 'unknown error');
+    // The kind of error, never its words: they may quote what the caller sent (a header, a name).
+    console.error(`[mcp] request failed: ${error instanceof Error ? error.name : 'unknown error'}`);
     if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
   };
 
@@ -193,11 +208,7 @@ export function createApp(
 
     req.auth = authInfoFor(caller);
     try {
-      // A handshake is a 2025 client's. For the rest, the SDK's own test of which revision a request speaks: one
-      // with no per-request envelope is a 2025 client's too. Everything else is the new leg's, its refusals
-      // included (a malformed envelope, a revision it does not serve): a request that claims the envelope must
-      // never be handed to a session.
-      const legacyRequest = isHandshake(req.body) || (await isLegacyRequest(await toWebRequest(req, req.body), req.body));
+      const legacyRequest = await isForSession(req);
       await (legacyRequest ? legacy.post(req, res, caller) : modern.handle(req, res));
     } catch (error) {
       failed(res, error);

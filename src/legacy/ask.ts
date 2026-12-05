@@ -1,5 +1,5 @@
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/server';
-import { CONFIRM_KEY, confirmationForm, type Asker } from '../confirmation.js';
+import { CONFIRM_KEY, confirmationForm, showsForms, type Asker } from '../confirmation.js';
 
 /**
  * How a 2025 session is asked to confirm (second round, spec §4.1): a form elicitation pushed to the client
@@ -11,6 +11,9 @@ import { CONFIRM_KEY, confirmationForm, type Asker } from '../confirmation.js';
  * Cancel are 'declined'; no answer within `timeoutMs` is 'timeout'; any other failure 'failed'. Never a fallback.
  */
 export const pushedForm = (timeoutMs: number): Asker => ({
+  // What the client said at `initialize`, and only that: a request of a session cannot grant itself, in its
+  // `_meta`, a capability its handshake did not declare.
+  canAsk: (_ctx, server) => showsForms(server.server.getClientCapabilities()),
   stale: () => undefined,
   async confirm(ctx, server, operation) {
     try {

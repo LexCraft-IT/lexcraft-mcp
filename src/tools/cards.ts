@@ -5,7 +5,7 @@ import type { McpConfig } from '../config.js';
 import { ToolError } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { TRASH_DAYS, cardDeletionMessage } from '../confirm.js';
-import { canAsk, type Asker } from '../confirmation.js';
+import type { Asker } from '../confirmation.js';
 import { CANNOT_ASK, DELETE_SCOPE, NO_PERMISSION, data, restorableUntil, unlessConfirmed, type RunTool } from './dossier.js';
 
 /**
@@ -281,7 +281,7 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
     ({ schede }, ctx) =>
       run('lingolex_elimina_card', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
-        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        if (!asker.canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
         if (stale) return unlessConfirmed(stale);
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);

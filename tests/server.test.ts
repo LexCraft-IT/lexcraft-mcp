@@ -147,7 +147,31 @@ describe('the protocol', () => {
     const response = await rpc(env.mcpUrl, claimed, { authorization: 'Bearer good', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'initialize' });
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(response.headers.get('mcp-session-id')).toBeNull();
+    // Nor for one whose envelope is incomplete, or names another revision: the claim alone keeps it from a session.
+    for (const meta of [{ 'io.modelcontextprotocol/protocolVersion': '2026-07-28' }, { 'io.modelcontextprotocol/protocolVersion': '2025-11-25' }, { 'io.modelcontextprotocol/protocolVersion': 7 }]) {
+      const partial = initialize('2026-07-28');
+      (partial.params as Record<string, unknown>)._meta = meta;
+      for (const headers of [{}, { 'mcp-protocol-version': '2026-07-28' }]) {
+        const answered = await rpc(env.mcpUrl, partial, { authorization: 'Bearer good', ...headers });
+        expect(answered.status).toBeGreaterThanOrEqual(400);
+        expect(answered.headers.get('mcp-session-id')).toBeNull();
+      }
+    }
     expect(env.store.size()).toBe(before);
+  });
+
+  // A tool's name is the client's text: one that every object answers to (`constructor`, `toString`) is refused
+  // as a tool that cannot be called (the SDK's words: «not found» or «disabled»), not a failure of the server.
+  it('refuses a tool named like a member of every object, without failing', async () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const session = (await rpc(env.mcpUrl, initialize(), { authorization: 'Bearer good' })).headers.get('mcp-session-id')!;
+      const response = await rpc(env.mcpUrl, callTool(name), { authorization: 'Bearer good', 'mcp-session-id': session });
+      expect(response.status).toBe(200);
+      const body = (await rpcBody(response)) as { error?: { code: number; message: string } };
+      expect(body.error?.code).toBe(-32602);
+      expect(body.error?.message).toMatch(/not found|disabled/);
+    }
+    expect(env.stub.apiCalls).toEqual([]);
   });
 
   it('serves the SDK client end to end', async () => {
@@ -292,6 +316,19 @@ describe('exposure (production stack)', () => {
   it('defaults MCP_AUTH_URL to the issuer, so development needs nothing new', () => {
     expect(readConfig({ MCP_CLIENT_SECRET: 's', MCP_AUTH_ISSUER: 'http://localhost:3001/' }).authUrl).toBe('http://localhost:3001');
     expect(readConfig({ MCP_CLIENT_SECRET: 's', MCP_AUTH_URL: 'http://server:3001/' }).authUrl).toBe('http://server:3001');
+  });
+
+  it('refuses a Host that is more than a name and a port, and logs nothing of it', async () => {
+    const lines: string[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => void lines.push(parts.join(' ')));
+    try {
+      for (const host of ['user@localhost', '[mcp] user=u tool=t outcome=ok:x@localhost', 'localhost/extra']) {
+        expect(await rawPost(env.mcpUrl, host, { authorization: 'Bearer good' })).toBe(403);
+      }
+      expect(lines.join('\n')).not.toMatch(/outcome=ok|user@/);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("refuses a Host that is not the endpoint's", async () => {

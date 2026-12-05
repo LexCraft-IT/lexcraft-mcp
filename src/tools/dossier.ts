@@ -6,7 +6,7 @@ import type { McpConfig } from '../config.js';
 import { NoAnswer, ToolError } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { TRASH_DAYS, deletionMessage } from '../confirm.js';
-import { canAsk, type Asker, type Outcome, type Unconfirmed } from '../confirmation.js';
+import type { Asker, Outcome, Unconfirmed } from '../confirmation.js';
 
 export const DELETE_SCOPE = 'content:delete';
 export const MAX_DELETIONS = 50;
@@ -28,6 +28,7 @@ export const NOT_CONFIRMED: Record<Extract<Outcome, { kind: 'cancelled' }>['why'
 export const NOT_A_CONFIRMATION: Record<Extract<Outcome, { kind: 'refused' }>['why'], string> = {
   invalid: 'La conferma ricevuta non vale per questa richiesta. Nulla è stato eliminato: per eliminare, chiedilo di nuovo.',
   used: 'Questa conferma è già stata usata. Nulla è stato eliminato ora: controlla il cestino di LexCraft prima di chiederlo di nuovo.',
+  busy: 'Troppe conferme di eliminazione in pochi minuti: questa non è stata registrata e nulla è stato eliminato. Riprova tra qualche minuto.',
 };
 
 /**
@@ -628,7 +629,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
       run('omnilex_elimina_voci_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
-        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        if (!asker.canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
         if (stale) return unlessConfirmed(stale);
         const found = await findDossier(config, caller, dossier);
@@ -680,7 +681,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
       run('omnilex_elimina_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
-        if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
+        if (!asker.canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
         if (stale) return unlessConfirmed(stale);
         const found = await findDossier(config, caller, dossier);

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { ElicitResult } from '@modelcontextprotocol/client';
-import { MODERN, startStubs, eraOptions } from './stubs.js';
+import { MODERN, rpc, rpcBody, startStubs, eraOptions } from './stubs.js';
 import { deletionMessage } from '../src/confirm.js';
 
 // Deleting through MCP (second round, spec §4): every deletion asks the user
@@ -72,6 +72,36 @@ describe('omnilex_elimina_voci_dossier', () => {
     // Refused before reading anything (review of PR 4, M3): no token exchanged, no point spent.
     expect(env.stub.exchanges).toEqual([]);
     await client.close();
+  });
+
+  // A 2025 session that did not declare forms cannot grant itself the capability in a request's `_meta`
+  // (attack review of the 2026-07-28 branch): it is refused as before, and nothing is read.
+  it.skipIf(MODERN)('a session that declared no forms is not asked because a request says it can show them', async () => {
+    const headers = { authorization: 'Bearer deleter' };
+    const opened = await rpc(env.mcpUrl, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'raw', version: '0' } } }, headers);
+    const session = opened.headers.get('mcp-session-id')!;
+    await rpc(env.mcpUrl, { jsonrpc: '2.0', method: 'notifications/initialized' }, { ...headers, 'mcp-session-id': session });
+    const response = await rpc(
+      env.mcpUrl,
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'omnilex_elimina_voci_dossier',
+          arguments: { dossier: 'Prova', voci: ['i1'] },
+          _meta: { 'io.modelcontextprotocol/clientCapabilities': { elicitation: {} } },
+        },
+      },
+      { ...headers, 'mcp-session-id': session },
+    );
+    const body = (await rpcBody(response)) as { result?: { isError?: boolean; content?: { text: string }[] }; method?: string };
+    // The tool's refusal, not a form pushed to the client.
+    expect(body.method).toBeUndefined();
+    expect(body.result?.isError).toBe(true);
+    expect(body.result?.content?.[0].text).toMatch(/non può chiederti conferma/);
+    expect(env.stub.exchanges).toEqual([]);
+    expect(trashCalls()).toEqual([]);
   });
 
   it('a client that can only open links (URL elicitation) is refused too', async () => {

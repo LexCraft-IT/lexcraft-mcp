@@ -309,9 +309,9 @@ export async function startStubs() {
     confirmationTimeoutMs: 1500,
   };
   const store = new SessionStore();
-  // The suites send hundreds of requests from one address: well above the per-address ceiling.
-  // The features are asked every time: a test changes them between two requests.
-  const app = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0 });
+  // The suites send hundreds of requests from one address, and confirm dozens of deletions through one connection
+  // in seconds: well above the ceilings. The features are asked every time: a test changes them between two requests.
+  const app = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0, confirmationsPerGrant: 100_000 });
   const mcpServer: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

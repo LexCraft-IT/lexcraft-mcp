@@ -176,6 +176,22 @@ describe('nothing is deleted without the user’s answer', () => {
     }
   });
 
+  it('an answer under the key __proto__ is not the form’s answer', async () => {
+    const { state } = await ask();
+    // Written by hand: JSON.stringify would drop a `__proto__` set this way.
+    const body = `{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"${VOCI}","arguments":{"dossier":"Prova","voci":["i1"]},` +
+      `"inputResponses":{"__proto__":{"conferma":{"action":"accept","content":{"conferma":true}}}},"requestState":${JSON.stringify(state)},` +
+      `"_meta":{"io.modelcontextprotocol/protocolVersion":"${REVISION}","io.modelcontextprotocol/clientInfo":{"name":"raw","version":"0"},"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}`;
+    const response = await fetch(env.mcpUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer alice', 'mcp-protocol-version': REVISION, 'mcp-method': 'tools/call', 'mcp-name': VOCI },
+      body,
+    });
+    const answered = await rpcBody(response);
+    expect(Boolean(answered.error) || isQuestion(answered.result as Result)).toBe(true);
+    nothingDeleted();
+  });
+
   for (const [label, answer, words] of [
     ['Decline', { action: 'decline' }, /non è stata confermata/],
     ['Cancel', { action: 'cancel' }, /non è stata confermata/],
@@ -367,6 +383,35 @@ describe('a sound state confirms one operation only', () => {
     expect(results.filter(({ result }) => result?.isError && /già stata usata/.test(text(result)))).toHaveLength(2);
     expect(trashCalls()).toHaveLength(1);
     expect(deleteExchanges()).toHaveLength(1);
+  });
+});
+
+describe('one connection’s share of confirmations', () => {
+  it('a connection that spent its share is told to wait; another connection is not held back', async () => {
+    const small: Server = await new Promise((resolve) => {
+      const s = createApp(env.config, { requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0, confirmationsPerGrant: 2 }).listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const url = `http://127.0.0.1:${(small.address() as AddressInfo).port}/mcp`;
+      const args = { dossier: 'Prova', voci: ['i1'] };
+      const decline = { conferma: { action: 'decline' } };
+      // Two answers, declined: each spends one of the connection's two.
+      for (let i = 0; i < 2; i++) {
+        const { state } = await ask(VOCI, args, { url });
+        expect(JSON.parse(text((await call(VOCI, args, { inputResponses: decline, requestState: state }, { url })).result))).toMatchObject({ esito: 'annullata' });
+      }
+      const third = await ask(VOCI, args, { url });
+      const refused = await call(VOCI, args, { inputResponses: ACCEPT, requestState: third.state }, { url });
+      expect(refused.result?.isError).toBe(true);
+      expect(text(refused.result)).toMatch(/Troppe conferme di eliminazione/);
+      nothingDeleted();
+      // The same user's other connection confirms as usual.
+      const other = await ask(VOCI, args, { url, token: 'aliceOtherGrant' });
+      const moved = await call(VOCI, args, { inputResponses: ACCEPT, requestState: other.state }, { url, token: 'aliceOtherGrant' });
+      expect(JSON.parse(text(moved.result))).toMatchObject({ spostate_nel_cestino: 1 });
+    } finally {
+      await new Promise((r) => small.close(r));
+    }
   });
 });
 

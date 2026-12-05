@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { authInfoFor, type Caller } from '../src/auth.js';
-import { CONFIRM_KEY, canAsk, confirm, createConfirmations, operationDigest, staleState, type RoundState } from '../src/confirmation.js';
+import { CONFIRM_KEY, confirm, createConfirmations, operationDigest, roundTrip, showsForms, staleState, type RoundState } from '../src/confirmation.js';
+import { pushedForm } from '../src/legacy/ask.js';
 
 // The deletion confirmation between the two calls of MCP 2026-07-28 (spec 2026-12-05, §4.4): what joins them
 // travels through the client and comes back as input an attacker may have written.
@@ -77,6 +78,14 @@ describe('the sealed state', () => {
     expect(await createConfirmations({ ttlMs: 300_000 }).verify(state, context())).toEqual({ ok: false, reason: 'invalid' });
   });
 
+  it('binds each of its parts in its own place: an identifier cannot pass for the start of the next', async () => {
+    const confirmations = createConfirmations({ ttlMs: 300_000 });
+    const state = await confirmations.mint('digest-1', context({ caller: { ...alice, userId: 'u1\0g1', grantId: 'x' } }));
+    expect(await confirmations.verify(state, context({ caller: { ...alice, userId: 'u1', grantId: 'g1\0x' } }))).toEqual({ ok: false, reason: 'invalid' });
+    const quoted = await confirmations.mint('digest-1', context({ caller: { ...alice, userId: 'u1","g1', grantId: 'x' } }));
+    expect(await confirmations.verify(quoted, context({ caller: { ...alice, userId: 'u1', grantId: 'g1","x' } }))).toEqual({ ok: false, reason: 'invalid' });
+  });
+
   it('is refused for another user, another grant of the same user, another client, another method', async () => {
     const confirmations = createConfirmations({ ttlMs: 300_000 });
     const state = await confirmations.mint('digest-1', context());
@@ -106,28 +115,41 @@ describe('the sealed state', () => {
 describe('single use', () => {
   it('takes an identifier once', () => {
     const confirmations = createConfirmations({ ttlMs: 300_000 });
-    expect(confirmations.consume('a')).toBe(true);
-    expect(confirmations.consume('a')).toBe(false);
-    expect(confirmations.consume('b')).toBe(true);
+    expect(confirmations.consume('a', 'grant-1')).toBe('ok');
+    expect(confirmations.consume('a', 'grant-1')).toBe('used');
+    // Whoever presents it again: an identifier is used for everyone.
+    expect(confirmations.consume('a', 'grant-2')).toBe('used');
+    expect(confirmations.consume('b', 'grant-1')).toBe('ok');
   });
 
   it('forgets an identifier only when its state can no longer verify', () => {
     let now = 0;
     const confirmations = createConfirmations({ ttlMs: 300_000, now: () => now });
-    confirmations.consume('a');
+    confirmations.consume('a', 'grant-1');
     now = 300_000;
-    expect(confirmations.consume('a')).toBe(false);
+    expect(confirmations.consume('a', 'grant-1')).toBe('used');
     expect(confirmations.size()).toBe(1);
     // A state lives ttlMs rounded up to a second: one second more, and the identifier is no longer needed.
     now = 301_001;
-    confirmations.consume('b');
+    confirmations.consume('b', 'grant-1');
     expect(confirmations.size()).toBe(1);
   });
 
   it('refuses when the list is full, rather than forgetting what it holds', () => {
     const confirmations = createConfirmations({ ttlMs: 300_000, maxUsed: 2 });
-    expect([confirmations.consume('a'), confirmations.consume('b'), confirmations.consume('c')]).toEqual([true, true, false]);
-    expect(confirmations.consume('a')).toBe(false);
+    expect([confirmations.consume('a', 'g1'), confirmations.consume('b', 'g2'), confirmations.consume('c', 'g3')]).toEqual(['ok', 'ok', 'full']);
+    expect(confirmations.consume('a', 'g3')).toBe('used');
+  });
+
+  it('one connection cannot fill the list for the others: it has a share of its own', () => {
+    let now = 0;
+    const confirmations = createConfirmations({ ttlMs: 300_000, now: () => now, maxUsedPerGrant: 3 });
+    expect(['m1', 'm2', 'm3', 'm4'].map((jti) => confirmations.consume(jti, 'mallory'))).toEqual(['ok', 'ok', 'ok', 'full']);
+    // Another connection, of the same user or not, is untouched by it.
+    expect(confirmations.consume('a1', 'alice')).toBe('ok');
+    // What was refused was not marked: once the share frees up, it can be spent.
+    now = 301_001;
+    expect(confirmations.consume('m4', 'mallory')).toBe('ok');
   });
 });
 
@@ -187,6 +209,23 @@ describe('confirm', () => {
     }
   });
 
+  it('reads the answer only under the form’s own key: what sits on the object’s prototype is not an answer', async () => {
+    const confirmations = createConfirmations({ ttlMs: 300_000 });
+    // As a client's JSON `{"__proto__": {"conferma": …}}` ends up once the SDK has copied it key by key.
+    const inherited = Object.create({ [CONFIRM_KEY]: accept[CONFIRM_KEY] }) as Record<string, unknown>;
+    expect((await confirm(context({ state: sound(), responses: inherited }), confirmations, OPERATION)).kind).toBe('ask');
+    expect(confirmations.size()).toBe(0);
+  });
+
+  it('a connection that has spent its share of confirmations is told to wait, and nothing is deleted', async () => {
+    const confirmations = createConfirmations({ ttlMs: 300_000, maxUsedPerGrant: 1 });
+    expect(await confirm(context({ state: sound('j1'), responses: accept }), confirmations, OPERATION)).toEqual({ kind: 'confirmed' });
+    expect(await confirm(context({ state: sound('j2'), responses: accept }), confirmations, OPERATION)).toEqual({ kind: 'refused', why: 'busy' });
+    // Another connection confirms as usual.
+    const other = context({ caller: { ...alice, grantId: 'grant-2' }, state: sound('j3'), responses: accept });
+    expect(await confirm(other, confirmations, OPERATION)).toEqual({ kind: 'confirmed' });
+  });
+
   it('an answer that is not an elicitation answer is no answer', async () => {
     const confirmations = createConfirmations({ ttlMs: 300_000 });
     for (const answer of [true, 'accept', { conferma: true }, { action: 'yes', content: { conferma: true } }, [accept[CONFIRM_KEY]]]) {
@@ -219,27 +258,34 @@ describe('staleState', () => {
   });
 });
 
-describe('canAsk', () => {
+describe('whether the client can show a form', () => {
   const session = (capabilities: unknown) => ({ server: { getClientCapabilities: () => capabilities } }) as unknown as McpServer;
+  const modern = roundTrip(createConfirmations({ ttlMs: 300_000 }));
+  const legacy = pushedForm(1000);
 
-  it('reads the request’s own capabilities (MCP 2026-07-28)', () => {
-    expect(canAsk(context({ capabilities: { elicitation: { form: {} } } }), session(undefined))).toBe(true);
-    expect(canAsk(context({ capabilities: { elicitation: { form: {}, url: {} } } }), session(undefined))).toBe(true);
+  it('reads capabilities the same way wherever they come from', () => {
+    expect(showsForms({ elicitation: { form: {} } })).toBe(true);
+    expect(showsForms({ elicitation: { form: {}, url: {} } })).toBe(true);
     // A bare declaration is the way to say «forms» that came before the modes.
-    expect(canAsk(context({ capabilities: { elicitation: {} } }), session(undefined))).toBe(true);
-    expect(canAsk(context({ capabilities: { elicitation: { url: {} } } }), session(undefined))).toBe(false);
-    expect(canAsk(context({ capabilities: {} }), session(undefined))).toBe(false);
+    expect(showsForms({ elicitation: {} })).toBe(true);
+    for (const cannot of [{ elicitation: { url: {} } }, {}, undefined, null, { elicitation: null }, { elicitation: [] }, { elicitation: 'yes' }, { elicitation: Object.create({ form: {} }) && { url: {} } }]) {
+      expect(showsForms(cannot)).toBe(false);
+    }
   });
 
-  it('never borrows a session’s capabilities for a request that declared its own', () => {
-    expect(canAsk(context({ capabilities: {} }), session({ elicitation: { form: {} } }))).toBe(false);
+  it('on MCP 2026-07-28: what the request itself says, never a session’s word', () => {
+    expect(modern.canAsk(context({ capabilities: { elicitation: { form: {} } } }), session(undefined))).toBe(true);
+    expect(modern.canAsk(context({ capabilities: {} }), session({ elicitation: { form: {} } }))).toBe(false);
+    expect(modern.canAsk(context(), session({ elicitation: { form: {} } }))).toBe(false);
   });
 
-  it('reads the session’s capabilities for a 2025 client', () => {
-    expect(canAsk(context(), session({ elicitation: { form: {} } }))).toBe(true);
-    expect(canAsk(context(), session({ elicitation: {} }))).toBe(true);
-    expect(canAsk(context(), session({ elicitation: { url: {} } }))).toBe(false);
-    expect(canAsk(context(), session({}))).toBe(false);
-    expect(canAsk(context(), session(undefined))).toBe(false);
+  it('on a 2025 session: what the handshake said, never what a request adds in its _meta', () => {
+    expect(legacy.canAsk(context(), session({ elicitation: { form: {} } }))).toBe(true);
+    expect(legacy.canAsk(context(), session({ elicitation: {} }))).toBe(true);
+    expect(legacy.canAsk(context(), session({ elicitation: { url: {} } }))).toBe(false);
+    expect(legacy.canAsk(context(), session({}))).toBe(false);
+    expect(legacy.canAsk(context(), session(undefined))).toBe(false);
+    // The request claims forms in its own metadata; its session never declared them.
+    expect(legacy.canAsk(context({ capabilities: { elicitation: {} } }), session({}))).toBe(false);
   });
 });
