@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { rpc, startStubs } from './stubs.js';
 
 // D7b and D8: an entry's text and the glosses proposed on it, listed only while the server has glosses on. The tool
@@ -86,8 +85,9 @@ describe('the list', () => {
 
   it('refuses the old tool by name: it no longer exists', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_evidenzia_passaggi_dossier', arguments: { dossier: 'd1', voce: 'i1', passaggi: [{ testo: 'cagiona ad altri un danno ingiusto' }] } });
-    expect(result.isError).toBe(true);
+    // The SDK's v2 answers an unknown tool with a protocol error (-32602), as MCP 2026-07-28 says, not with a tool result.
+    const call = client.callTool({ name: 'omnilex_evidenzia_passaggi_dossier', arguments: { dossier: 'd1', voce: 'i1', passaggi: [{ testo: 'cagiona ad altri un danno ingiusto' }] } });
+    await expect(call).rejects.toThrow(/omnilex_evidenzia_passaggi_dossier not found/);
     expect(posts()).toHaveLength(0);
     await client.close();
   });

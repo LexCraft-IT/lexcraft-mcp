@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import type { McpServer, CallToolResult, AuthInfo } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
 import { NoAnswer, ToolError } from '../errors.js';
@@ -229,11 +227,11 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
       title: 'Elenca le pratiche',
       description:
         'Le pratiche dell’utente in LexCraft: id, nome, tipo («lavoro»: un caso di lavoro, può contenere dati dei clienti; «studio»: un tema da studiare), numero di voci.',
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    (_args, extra) =>
-      run('omnilex_elenca_dossier', extra, async (caller) => {
+    (_args, ctx) =>
+      run('omnilex_elenca_dossier', ctx, async (caller) => {
         const dossiers = await callApi<ApiDossier[]>(config, caller, 'dossier:read', '/dossiers');
         return data(dossiers.map((d) => ({ id: d.id, nome: d.name, tipo: kindOf(d), voci: d.items?.length ?? 0 })));
       }),
@@ -246,14 +244,14 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
       description:
         'Il tipo della pratica («lavoro» o «studio») e le sue voci (id, tipo, titolo, riferimento della norma o della sentenza), senza il testo degli articoli. ' +
         `Con il permesso «Leggere i testi», anche il testo delle note (${NOTE_EXCERPT} caratteri; intera con nota_intera). La pratica si indica per id o per nome esatto.`,
-      inputSchema: {
+      inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
         nota_intera: z.string().min(1).max(64).optional().describe('Id di una nota da dare intera'),
-      },
+      }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ dossier, nota_intera }, extra) =>
-      run('omnilex_leggi_dossier', extra, async (caller) => {
+    ({ dossier, nota_intera }, ctx) =>
+      run('omnilex_leggi_dossier', ctx, async (caller) => {
         // Notes may hold a client's facts: their text leaves only under the texts' scope, which the consent page
         // words with «e le tue note» (G-381 (b)). Without it, a note is its title and what it is about, as before.
         // The server is the gate: it also leaves a note's content out (null) for a grant approved before those words.
@@ -296,7 +294,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         'Con errore, in_sospeso nomina i passi (norme, sentenze) rimasti senza risposta: le loro righe non sono né entrate né non entrate. ' +
         'Se la chiamata resta senza risposta, cerca la pratica con omnilex_elenca_dossier prima di ripeterla.' +
         (articleParts ? PART_SENTENCE : ''),
-      inputSchema: {
+      inputSchema: z.object({
         nome: z.string().trim().min(1).max(MAX_DOSSIER_NAME).describe('Il nome della pratica'),
         descrizione: z.string().trim().max(500).optional().describe('Una descrizione facoltativa'),
         tipo: z
@@ -322,11 +320,11 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
           )
           .max(MAX_NOTES)
           .optional(),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ nome, descrizione, tipo, riferimenti = [], sentenze = [], note = [] }, extra) =>
-      run('omnilex_crea_dossier', extra, async (caller) => {
+    ({ nome, descrizione, tipo, riferimenti = [], sentenze = [], note = [] }, ctx) =>
+      run('omnilex_crea_dossier', ctx, async (caller) => {
         // Before anything is created: a note's voce names one of the norms of this call (a note is about an
         // article, never a decision: apps/server's assertArticleOfDossier).
         const stray = note.findIndex((n) => n.voce !== undefined && !riferimenti.includes(n.voce));
@@ -341,13 +339,12 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         // The steps can take minutes (a decision's lookup up to 100 s): a client that asked for progress hears before
         // and after each step and every PROGRESS.heartbeatMs while one runs; one that gave up stops the steps not yet
         // begun. Its answer is lost either way, hence the description's advice. No total: the beats are not counted.
-        const progressToken = extra._meta?.progressToken;
+        const progressToken = ctx.mcpReq._meta?.progressToken;
         let progress = 0;
         const notify = async (message: string) => {
           if (progressToken === undefined) return;
           progress += 1;
-          await extra
-            .sendNotification({ method: 'notifications/progress', params: { progressToken, progress, message } })
+          await ctx.mcpReq.notify({ method: 'notifications/progress', params: { progressToken, progress, message } })
             .catch(() => undefined);
         };
         const step = async <T>(label: string, body: () => Promise<T>): Promise<T> => {
@@ -360,7 +357,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
             await notify(`${label}: fatto`);
           }
         };
-        const goneAway = () => extra.signal.aborted;
+        const goneAway = () => ctx.mcpReq.signal.aborted;
         await notify('pratica creata');
         const entrate = { norme: 0, sentenze: 0, note: 0 };
         const nonEntrate: RowNotEntered[] = [];
@@ -479,18 +476,18 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         `Aggiunge a una pratica da 1 a ${MAX_REFERENCES} norme indicate a parole («art. 2043 c.c.», «art. 2 l. 241/1990»), un articolo per riferimento. ` +
         'Ogni riferimento è verificato sulle fonti: l’esito di ciascuno è aggiunta, già presente, non riconosciuto, inesistente, ambiguo o non verificabile. Non modifica né cancella nulla.' +
         (articleParts ? PART_SENTENCE : ''),
-      inputSchema: {
+      inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
         riferimenti: z
           .array(z.string().trim().min(1).max(200))
           .min(1)
           .max(MAX_REFERENCES)
           .describe('I riferimenti, uno per articolo'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    ({ dossier, riferimenti }, extra) =>
-      run('omnilex_aggiungi_norme_dossier', extra, async (caller) => {
+    ({ dossier, riferimenti }, ctx) =>
+      run('omnilex_aggiungi_norme_dossier', ctx, async (caller) => {
         const found = await findDossier(config, caller, dossier);
         const answer = await callApi<{ results: Record<string, unknown>[] }>(
           config,
@@ -512,18 +509,18 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         'Oggi legge la Corte di cassazione, la Corte costituzionale, la Corte di giustizia e il Tribunale dell’Unione europea (per numero di causa), il Consiglio di Stato, il C.G.A.R.S. e i TAR (senza «ord.» o «decr.» cerca una sentenza; un TAR va indicato con la regione o la sede; i pareri no); di un’altra corte risponde quale ha riconosciuto e non la aggiunge. ' +
         'Ogni decisione è verificata sulla sua fonte prima di essere salvata: l’esito di ciascuna è aggiunta, già presente, non riconosciuta, corte non supportata, ambigua, inesistente o non verificabile. ' +
         'Una decisione non aggiunta non va riportata in una nota come se fosse verificata. Non modifica né cancella nulla.',
-      inputSchema: {
+      inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
         sentenze: z
           .array(z.string().trim().min(1).max(300))
           .min(1)
           .max(MAX_DECISIONS)
           .describe('Le sentenze, una per riferimento: corte, numero e anno («Cass. pen., sez. VII, n. 10787/2024»)'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    ({ dossier, sentenze }, extra) =>
-      run('omnilex_aggiungi_sentenze_dossier', extra, async (caller) => {
+    ({ dossier, sentenze }, ctx) =>
+      run('omnilex_aggiungi_sentenze_dossier', ctx, async (caller) => {
         const found = await findDossier(config, caller, dossier);
         const answer = await callApi<{ results: (Record<string, unknown> & { candidates?: unknown })[] }>(
           config,
@@ -545,7 +542,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         `Aggiunge da 1 a ${MAX_NOTES} note a una pratica, o a un suo articolo indicato con voce (l’id della voce, da omnilex_leggi_dossier). ` +
         `Markdown semplice: **grassetto**, titoletti con ##, elenchi con - o 1.; niente HTML; fino a ${MAX_NOTE_LENGTH} caratteri per nota. ` +
         'Le note restano segnate come scritte da questa applicazione. Aggiunge soltanto: non modifica né cancella note.',
-      inputSchema: {
+      inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
         note: z
           .array(
@@ -556,11 +553,11 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
           )
           .min(1)
           .max(MAX_NOTES),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ dossier, note }, extra) =>
-      run('omnilex_aggiungi_nota_dossier', extra, async (caller) => {
+    ({ dossier, note }, ctx) =>
+      run('omnilex_aggiungi_nota_dossier', ctx, async (caller) => {
         const found = await findDossier(config, caller, dossier);
         const entrate: { nota: number; id: string; nota_su: string | null }[] = [];
         const nonEntrate: { nota: number; motivo: string }[] = [];
@@ -595,14 +592,14 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         `Sposta nel cestino da 1 a ${MAX_DELETIONS} voci di una pratica (gli id da omnilex_leggi_dossier). ` +
         `Prima chiede conferma all’utente con una finestra che il modello non può compilare; ciò che è eliminato resta ripristinabile da LexCraft per ${TRASH_DAYS} giorni. ` +
         'Serve il permesso di eliminare, che l’utente concede nelle impostazioni di LexCraft.',
-      inputSchema: {
+      inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
         voci: z.array(z.string().min(1).max(64)).min(1).max(MAX_DELETIONS).describe('Gli id delle voci da eliminare'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    ({ dossier, voci }, extra) =>
-      run('omnilex_elimina_voci_dossier', extra, async (caller) => {
+    ({ dossier, voci }, ctx) =>
+      run('omnilex_elimina_voci_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         // Before reading anything: a client that cannot ask costs nothing (spec §4.1).
         if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
@@ -624,7 +621,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
           total: targets.length,
           attachedNotesStaying: notesStaying,
         });
-        const answer = await confirmWithUser(server, message, { relatedRequestId: extra.requestId, timeoutMs: config.confirmationTimeoutMs, signal: extra.signal });
+        const answer = await confirmWithUser(server, message, { relatedRequestId: ctx.mcpReq.id, timeoutMs: config.confirmationTimeoutMs, signal: ctx.mcpReq.signal });
         if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
         if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });
         // The delete-scoped token is exchanged only now, after the user's Accept.
@@ -646,11 +643,11 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
       description:
         `Sposta nel cestino un’intera pratica con le sue voci e i suoi compiti. Prima chiede conferma all’utente con una finestra che il modello non può compilare; ` +
         `la pratica resta ripristinabile da LexCraft per ${TRASH_DAYS} giorni. Serve il permesso di eliminare, che l’utente concede nelle impostazioni di LexCraft.`,
-      inputSchema: { dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto') },
+      inputSchema: z.object({ dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto') }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    ({ dossier }, extra) =>
-      run('omnilex_elimina_dossier', extra, async (caller) => {
+    ({ dossier }, ctx) =>
+      run('omnilex_elimina_dossier', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         // Before reading anything: a client that cannot ask costs nothing (spec §4.1).
         if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
@@ -658,7 +655,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         const items = found.items ?? [];
         const taskCount = found.task_count ?? 0;
         const message = deletionMessage({ dossierName: found.name, dossierId: found.id, lines: items.map((item) => entryLine(item, items)), kinds: items.map((item) => item.item_type), total: items.length, wholeDossier: true, tasks: taskCount });
-        const answer = await confirmWithUser(server, message, { relatedRequestId: extra.requestId, timeoutMs: config.confirmationTimeoutMs, signal: extra.signal });
+        const answer = await confirmWithUser(server, message, { relatedRequestId: ctx.mcpReq.id, timeoutMs: config.confirmationTimeoutMs, signal: ctx.mcpReq.signal });
         if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
         if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });
         // The entries and the number of tasks shown travel with the move: the server refuses it if the dossier changed meanwhile.
@@ -676,20 +673,26 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
     {
       title: 'Stato dell’account',
       description: 'Quanto resta della quota giornaliera delle applicazioni collegate, e quando si rinnova.',
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    (_args, extra) =>
-      run('omnilex_stato_account', extra, async (caller) => {
+    (_args, ctx) =>
+      run('omnilex_stato_account', ctx, async (caller) => {
         const quota = await callApi<Record<string, unknown>>(config, caller, 'dossier:read', '/oauth/quota');
         return data(quota);
       }),
   );
 }
 
-/** Runs a tool for the caller of this request (from the SDK's `extra`), logging the outcome. */
+/** What a tool reads of its request: who is calling (set by the endpoint for this very request) and whether the call was cancelled. */
+export interface ToolContext {
+  http?: { authInfo?: AuthInfo };
+  mcpReq: { signal: AbortSignal };
+}
+
+/** Runs a tool for the caller of this request (from the SDK's context), logging the outcome. */
 export type RunTool = (
   tool: string,
-  extra: { authInfo?: AuthInfo; signal?: AbortSignal },
+  ctx: ToolContext,
   body: (caller: Caller) => Promise<CallToolResult>,
 ) => Promise<CallToolResult>;

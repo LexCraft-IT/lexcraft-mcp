@@ -1,5 +1,5 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ElicitResultSchema, ErrorCode, McpError, type RequestId } from '@modelcontextprotocol/sdk/types.js';
+import { SdkErrorCode, SdkError } from '@modelcontextprotocol/server';
+import type { McpServer, RequestId } from '@modelcontextprotocol/server';
 
 /** How long the user has to answer the dialog (spec §3: the SDK's own 60 seconds is too short). */
 export const CONFIRMATION_TIMEOUT_MS = 5 * 60 * 1000;
@@ -133,13 +133,12 @@ export async function confirmWithUser(
           },
         },
       },
-      ElicitResultSchema,
       { relatedRequestId: options.relatedRequestId, timeout: options.timeoutMs, signal: options.signal },
     );
     if (result.action !== 'accept') return 'declined';
     return result.content?.conferma === true ? 'confirmed' : 'unticked';
   } catch (error) {
     // Nothing was confirmed either way; the user is told which.
-    return error instanceof McpError && error.code === ErrorCode.RequestTimeout ? 'timeout' : 'failed';
+    return error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout ? 'timeout' : 'failed';
   }
 }

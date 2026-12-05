@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
 import { ToolError } from '../errors.js';
@@ -181,10 +181,10 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       description: courseRules
         ? 'La forma di una scheda di studio di Learn e di un percorso, e le loro regole: da leggere prima di lingolex_salva_card e degli strumenti dei percorsi.'
         : 'La forma di una scheda di studio di Learn e le regole delle ancore, da leggere prima di lingolex_salva_card.',
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    (_args, extra) => run('lingolex_schema_card', extra, async () => ({ content: [{ type: 'text', text: schemaText }] })),
+    (_args, ctx) => run('lingolex_schema_card', ctx, async () => ({ content: [{ type: 'text', text: schemaText }] })),
   );
 
   const description =
@@ -204,8 +204,8 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
   if (!courseRules) {
     server.registerTool(
       'lingolex_salva_card',
-      { title: 'Salva schede di Learn', description, inputSchema: { schede: z.array(cardInput).min(1).max(10).describe('Le schede, da 1 a 10') }, annotations },
-      ({ schede }, extra) => run('lingolex_salva_card', extra, async (caller) => data({ esiti: (await save(caller, schede)).results })),
+      { title: 'Salva schede di Learn', description, inputSchema: z.object({ schede: z.array(cardInput).min(1).max(10).describe('Le schede, da 1 a 10') }), annotations },
+      ({ schede }, ctx) => run('lingolex_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede)).results })),
     );
   } else {
     server.registerTool(
@@ -213,17 +213,17 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       {
         title: 'Salva schede di Learn',
         description,
-        inputSchema: {
+        inputSchema: z.object({
           schede: z
             .array(cardInput.extend({ competenze: z.array(z.string()).min(1).optional().describe('Con modulo: i codici serviti') }))
             .min(1)
             .max(10)
             .describe('Le schede, da 1 a 10'),
           modulo: z.string().min(1).max(64).optional().describe('Id del modulo di un percorso'),
-        },
+        }),
         annotations,
       },
-      ({ schede, modulo }, extra) => run('lingolex_salva_card', extra, async (caller) => data({ esiti: (await save(caller, schede, modulo)).results })),
+      ({ schede, modulo }, ctx) => run('lingolex_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede, modulo)).results })),
     );
   }
 
@@ -234,15 +234,15 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       description:
         `Le schede di studio dell’utente in breve, le più recenti prima, filtrabili per materia e stato (${CARDS_PER_PAGE} per pagina). ` +
         'Risposta e spiegazione con lingolex_leggi_card.',
-      inputSchema: {
+      inputSchema: z.object({
         materia: z.enum(MATERIE).optional(),
         stato: z.enum(STATI).optional(),
         pagina: z.number().int().min(1).max(2000).optional().describe('La pagina, dalla 1'),
-      },
+      }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ materia, stato, pagina }, extra) =>
-      run('lingolex_le_mie_card', extra, async (caller) => {
+    ({ materia, stato, pagina }, ctx) =>
+      run('lingolex_le_mie_card', ctx, async (caller) => {
         const query = new URLSearchParams({ limit: String(CARDS_PER_PAGE), offset: String(((pagina ?? 1) - 1) * CARDS_PER_PAGE) });
         if (materia) query.set('materia', materia);
         if (stato) query.set('stato', stato);
@@ -256,11 +256,11 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
     {
       title: 'Leggi schede di Learn',
       description: 'Da 1 a 10 schede dell’utente per intero, con domanda, risposta, spiegazione e ancore (gli id da lingolex_le_mie_card).',
-      inputSchema: { schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') },
+      inputSchema: z.object({ schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ schede }, extra) =>
-      run('lingolex_leggi_card', extra, async (caller) => {
+    ({ schede }, ctx) =>
+      run('lingolex_leggi_card', ctx, async (caller) => {
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);
         if (found.length === 0) throw new ToolError(`Schede non trovate: ${missing.join(', ')}.`);
         return data({ schede: found, non_trovate: missing });
@@ -274,11 +274,11 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       description:
         `Sposta nel cestino da 1 a 10 schede dell’utente (gli id da lingolex_le_mie_card), solo bozze o archiviate: una scheda proposta alla community non si elimina. ` +
         `Prima chiede conferma all’utente con una finestra che il modello non può compilare; le schede restano ripristinabili da VisuaLex per ${TRASH_DAYS} giorni.`,
-      inputSchema: { schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') },
+      inputSchema: z.object({ schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    ({ schede }, extra) =>
-      run('lingolex_elimina_card', extra, async (caller) => {
+    ({ schede }, ctx) =>
+      run('lingolex_elimina_card', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         if (!canAsk(server)) throw new ToolError(CANNOT_ASK);
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);
@@ -293,9 +293,9 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
           );
         }
         const answer = await confirmWithUser(server, cardDeletionMessage(found.map(cardLine)), {
-          relatedRequestId: extra.requestId,
+          relatedRequestId: ctx.mcpReq.id,
           timeoutMs: config.confirmationTimeoutMs,
-          signal: extra.signal,
+          signal: ctx.mcpReq.signal,
         });
         if (answer === 'unsupported') throw new ToolError(CANNOT_ASK);
         if (answer !== 'confirmed') return data({ esito: 'annullata', messaggio: NOT_CONFIRMED[answer] });

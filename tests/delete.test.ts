@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { ElicitRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { ElicitResult } from '@modelcontextprotocol/client';
 import { startStubs } from './stubs.js';
 import { deletionMessage } from '../src/confirm.js';
 
@@ -40,7 +39,7 @@ beforeEach(() => {
 async function connect(token = 'deleter', elicitation = true) {
   const client = new Client({ name: 'test', version: '1' }, { capabilities: elicitation ? { elicitation: { form: {} } } : {} });
   if (elicitation) {
-    client.setRequestHandler(ElicitRequestSchema, async (request) => {
+    client.setRequestHandler('elicitation/create', async (request) => {
       asked.push({ message: request.params.message, requestedSchema: (request.params as { requestedSchema?: unknown }).requestedSchema });
       if (!answer) return new Promise<ElicitResult>(() => undefined); // never answers
       return answer();
@@ -425,7 +424,7 @@ describe('security review of PR 4', () => {
     };
     const client = await connect();
     const controller = new AbortController();
-    const call = client.callTool({ name: 'omnilex_elimina_voci_dossier', arguments: { dossier: 'Prova', voci: ['i1'] } }, undefined, { signal: controller.signal });
+    const call = client.callTool({ name: 'omnilex_elimina_voci_dossier', arguments: { dossier: 'Prova', voci: ['i1'] } }, { signal: controller.signal });
     await vi.waitFor(() => expect(asked).toHaveLength(1));
     controller.abort();
     await expect(call).rejects.toThrow();

@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
+import { NodeStreamableHTTPServerTransport, hostHeaderValidation } from '@modelcontextprotocol/node';
+import { McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, AuthInfo } from '@modelcontextprotocol/server';
 import { rateLimit } from 'express-rate-limit';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { authenticate, authInfoFor, callerOf, type Caller } from './auth.js';
 import type { McpConfig } from './config.js';
 import { ToolError } from './errors.js';
@@ -57,12 +55,12 @@ function challenge(config: McpConfig, extra: Record<string, string> = {}): strin
 }
 
 /** One log line per tool call: who, through what, which tool, how it went. Never arguments or tokens. */
-const runner: RunTool = async (tool, extra, body) => {
-    const caller = callerOf(extra);
+const runner: RunTool = async (tool, ctx, body) => {
+    const caller = callerOf(ctx);
     try {
       const result = await body(caller);
       // A call the client cancelled ran its last step and stopped: its answer goes nowhere.
-      const outcome = extra.signal?.aborted ? 'cancelled' : 'ok';
+      const outcome = ctx.mcpReq.signal.aborted ? 'cancelled' : 'ok';
       console.info(`[mcp] user=${caller.userId} client=${caller.clientId} tool=${tool} outcome=${outcome}`);
       return result;
     } catch (error) {
@@ -111,7 +109,11 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
 
   // DNS rebinding: only the endpoint's own hostname, and the loopback names
   // (a rebinding page sends its own hostname, never these). On every bind.
-  app.use(hostHeaderValidation([...new Set([new URL(config.resource).hostname, ...LOOPBACK_NAMES])]));
+  const hostAllowed = hostHeaderValidation([...new Set([new URL(config.resource).hostname, ...LOOPBACK_NAMES])]);
+  app.use((req, res, next) => {
+    // The guard answers 403 itself when the Host is not one of ours.
+    if (hostAllowed(req, res)) next();
+  });
 
   // A browser page may not drive the server unless its origin is listed;
   // native clients (Claude Code, LibreLex) send no Origin header.
@@ -210,7 +212,7 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
         return;
       }
       let server: McpServer | undefined;
-      let transport: StreamableHTTPServerTransport | undefined;
+      let transport: NodeStreamableHTTPServerTransport | undefined;
       try {
         // What the server has on, asked once per session (closed when it cannot say): the glosses (D8), the
         // courses (Percorsi, M1) and the exam traces, whose tools and card parameters are listed only then.
@@ -229,7 +231,7 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.
-        const created: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+        const created: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (newId) =>
             store.add({ id: newId, userId: caller.userId, grantId: caller.grantId, transport: created, server: opened, lastSeen: Date.now() }),

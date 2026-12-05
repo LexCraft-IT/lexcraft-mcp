@@ -13,9 +13,7 @@
  * it revokes. Tokens are never printed.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 const VISUALEX = (process.env.VISUALEX_URL || 'http://localhost:3001').replace(/\/+$/, '');
 const MCP = process.env.MCP_URL || 'http://localhost:3002/mcp';
@@ -100,7 +98,7 @@ let answer = { action: 'decline' };
 const asked = [];
 const connect = async (token) => {
   const client = new Client({ name: 'visualex-e2e', version: '1.0.0' }, { capabilities: { elicitation: { form: {} } } });
-  client.setRequestHandler(ElicitRequestSchema, async (request) => {
+  client.setRequestHandler('elicitation/create', async (request) => {
     asked.push(request.params.message);
     return answer;
   });

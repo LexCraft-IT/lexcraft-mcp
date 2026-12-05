@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { rpc, startStubs, STUB_CONDIZIONI, type StubTrace } from './stubs.js';
 
 // The exam traces: list the bank, read one trace, receive the package a trainee's own AI corrects an essay with.
