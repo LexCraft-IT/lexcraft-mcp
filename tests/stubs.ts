@@ -309,10 +309,11 @@ export async function startStubs() {
     confirmationTimeoutMs: 1500,
   };
   const store = new SessionStore();
+  // The suites send hundreds of requests from one address: well above the per-address ceiling.
+  // The features are asked every time: a test changes them between two requests.
+  const app = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0 });
   const mcpServer: Server = await new Promise((resolve) => {
-    // The suites send hundreds of requests from one address: well above the per-address ceiling.
-    // The features are asked every time: a test changes them between two requests.
-    const s = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0 }).listen(0, '127.0.0.1', () => resolve(s));
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   const mcpUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
   return {
@@ -320,8 +321,9 @@ export async function startStubs() {
     config,
     mcpUrl,
     store,
+    app,
     close: async () => {
-      await store.closeAll();
+      await app.closeLegs();
       await new Promise((r) => mcpServer.close(r));
       await new Promise((r) => asServer.close(r));
     },

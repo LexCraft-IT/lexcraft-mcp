@@ -7,7 +7,7 @@ const server = app.listen(config.port, config.host, () => {
   console.info(`[mcp] VisuaLex MCP server on http://${config.host}:${config.port} — resource ${config.resource}`);
 });
 
-// Idle sessions close after 30 minutes (src/sessions.ts); checked every minute.
+// Idle sessions close after 30 minutes (src/legacy/sessions.ts); checked every minute.
 const sweep = setInterval(() => {
   app.sessions.sweep().catch((error: unknown) => {
     console.error('[mcp] session sweep failed:', error instanceof Error ? error.message : 'unknown error');

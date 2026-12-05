@@ -52,21 +52,28 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   passes the same checks, in this order: the Host and Origin, the limit per address, introspection of its token,
   the scope its tool needs (below). Then the SDK's own test, `isLegacyRequest`, chooses the leg, and the two are
   never mixed: a request that carries the per-request envelope never reaches a session, even with a live session's
-  id beside it, and a handshake sent under the new revision's header is refused (400), not guessed at.
+  id beside it. One request is decided before that test: a handshake (`initialize` with no envelope) is a 2025
+  client's whatever header it comes under, and is served as before, negotiated down to 2025-11-25 (the SDK's test
+  would refuse one sent under the new revision's header; a client that connected yesterday must still connect).
   - **MCP 2026-07-28** (`src/modern.ts`): a request carries its revision, its client and its capabilities, and is
     served by a server built for it and thrown away (`createMcpHandler`, `legacy: 'reject'`). No session, no
-    `GET`, nothing kept between requests but three things of the process: the API's features for a minute
-    (`src/features.ts`: the last good answer stands in for ten minutes while the API cannot say, then everything is
-    off), the key that seals a deletion's confirmation, and the confirmations already used (`src/confirmation.ts`).
+    `GET`, nothing kept between requests but three things of the process: the API's features (`src/features.ts`:
+    the API is asked once a minute at most, whether it answers or not; the last good answer stands in for ten
+    minutes while it cannot say, then everything is off), the key that seals a deletion's confirmation, and the
+    confirmations already used (`src/confirmation.ts`).
     The instructions travel in `server/discover`; the tools list and `server/discover` carry `ttlMs` 300 000 and
-    `cacheScope` `private`, so a tool switched on in the API shows in a client's list within five minutes.
+    `cacheScope` `private`, so a tool switched on in the API shows in a client's list within five minutes. The
+    server never announces a change of its tools, says so (`tools.listChanged: false`), and opens no
+    `subscriptions/listen` stream (`maxSubscriptions: 0`): such a stream would stay open with nothing sent on it,
+    past its token's life, and one user could hold the whole process's allowance of them. What the SDK reports of
+    a request it refused is logged by its kind and code, never by its words, which may quote the client.
   - **MCP 2025-11-25 and earlier** (`src/legacy/`; second-round spec §4.5): sessions, as before the new revision
     came, because those revisions can ask the user to confirm only inside one. A session starts at `initialize`,
     belongs to the user and grant of its token (a refreshed token of the same grant continues it; any other is a
     404), answers on SSE streams; `GET` opens the server-to-client stream, `DELETE` ends it. At most 10 sessions
     per grant and 20 per user (their own oldest closes), 1000 in the process (a new one gets 503, nobody else's is
     closed); idle 30 minutes → closed; a restart drops them all and clients open new ones (Claude Code does so by
-    itself). A handshake that asks for 2026-07-28 is negotiated down to 2025-11-25. This leg goes, with
+    itself). A session asks the API for its features once, when it starts, as before. This leg goes, with
     `src/legacy/` and its tests, when the clients that need it speak the new revision (decision D1 of the spec).
 
   One function builds the server for both (`buildServer`, `src/build.ts`): the same tools, in the same order, with
@@ -225,7 +232,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   passages `{ testo 15–2000, nota ≤ 1500, prima?, dopo? }`, no colour; the passages first, so a call refused whole writes
   no general gloss; one outcome per row, no text; one exchanged token with `dossier:write dossier:text`, then one with
   `dossier:write` for the general gloss) is listed only when `apps/server`'s public `GET /features` says
-  `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked through `src/features.ts` (once a minute at most; a 2025 session keeps what it was opened with; closed when it cannot say). No tool proposes
+  `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked through `src/features.ts` (a 2025 session once, at its start; the new leg once a minute at most; closed when it cannot say). No tool proposes
   coloured passages any more: `omnilex_evidenzia_passaggi_dossier` is gone (D8, owners, 29 October 2026), highlighting
   is the user's gesture. No tool confirms, validates, edits or removes a gloss: the user does, in VisuaLex. A
   connection made before `dossier:text` existed is asked to sign in again for it (the step-up challenge).

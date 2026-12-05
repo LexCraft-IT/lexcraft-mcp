@@ -5,7 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import { buildServer } from '../build.js';
 import type { McpConfig } from '../config.js';
-import type { Features } from '../features.js';
+import { readFeatures } from '../features.js';
 import { pushedForm } from './ask.js';
 import type { SessionStore } from './sessions.js';
 
@@ -23,7 +23,7 @@ const sessionId = (req: Request): string | undefined => {
  * to confirm mid-call, since those revisions have no other way back to the client. The endpoint has already
  * introspected the request's token and set `req.auth`: a session never stands in for authentication.
  */
-export function createLegacyLeg(config: McpConfig, store: SessionStore, features: () => Promise<Features>) {
+export function createLegacyLeg(config: McpConfig, store: SessionStore) {
   // A session is asked to confirm with a form pushed inside the open call. The SDK could instead serve these
   // sessions the question of MCP 2026-07-28 through its shim; it is switched off, so that nothing changes for a
   // 2025 client (one reading of the data, this server's words when the wait ends), and so that an
@@ -51,8 +51,8 @@ export function createLegacyLeg(config: McpConfig, store: SessionStore, features
       let server: McpServer | undefined;
       let transport: NodeStreamableHTTPServerTransport | undefined;
       try {
-        // What the server has on, asked once per session (closed when it cannot say).
-        server = buildServer(config, await features(), leg);
+        // What the server has on, asked of the API once per session, at its start (closed when it cannot say).
+        server = buildServer(config, await readFeatures(config), leg);
         const opened = server;
         // No JSON responses: a tool that asks the user to confirm sends that
         // request back on the call's own SSE stream.

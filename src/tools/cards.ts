@@ -283,7 +283,7 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
-        if (stale) return unlessConfirmed(stale)!;
+        if (stale) return unlessConfirmed(stale);
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);
         if (missing.length > 0) throw new ToolError(`Schede non trovate: ${missing.join(', ')}. Nulla è stato eliminato.`);
         const community = found.filter((card) => !PERSONAL.has(card.stato));

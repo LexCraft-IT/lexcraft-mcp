@@ -122,25 +122,30 @@ describe('the traces switch', () => {
 });
 
 describe('the protocol', () => {
-  // A 2025 client that knows the name of the new revision offers it in its handshake; a handshake is a 2025
-  // request whatever it offers (MCP 2026-07-28 has none), so the 2025 leg answers with the latest it speaks.
-  it('negotiates a handshake that asks for 2026-07-28 down to 2025-11-25', async () => {
-    const response = await rpc(env.mcpUrl, initialize('2026-07-28'), { authorization: 'Bearer good' });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('mcp-session-id')).toBeTruthy();
-    const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
-    expect(body.result.protocolVersion).toBe('2025-11-25');
+  // A handshake is a 2025 request whatever it offers and whatever header it comes under (MCP 2026-07-28 has
+  // none): the 2025 leg answers with the latest it speaks, as it did before the new revision was served.
+  it('negotiates a handshake that asks for 2026-07-28 down to 2025-11-25 (Claude Code asked for it first)', async () => {
+    for (const headers of [{}, { 'mcp-protocol-version': '2026-07-28' }]) {
+      const response = await rpc(env.mcpUrl, initialize('2026-07-28'), { authorization: 'Bearer good', ...headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('mcp-session-id')).toBeTruthy();
+      const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
+      expect(body.result.protocolVersion).toBe('2025-11-25');
+    }
   });
 
-  // The two revisions are never mixed: a handshake under a header that names the new revision is neither, and
-  // is refused rather than guessed at (the SDK's rule). No session is opened for it.
-  it('refuses a handshake sent under the new revision’s header', async () => {
+  // An `initialize` that carries the new revision's envelope is not a handshake: it is the new leg's, which has
+  // no such method. A request that claims the envelope never opens a session.
+  it('opens no session for an initialize that carries the new revision’s envelope', async () => {
     const before = env.store.size();
-    const response = await rpc(env.mcpUrl, initialize('2026-07-28'), {
-      authorization: 'Bearer good',
-      'mcp-protocol-version': '2026-07-28',
-    });
-    expect(response.status).toBe(400);
+    const claimed = initialize('2026-07-28');
+    (claimed.params as Record<string, unknown>)._meta = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    const response = await rpc(env.mcpUrl, claimed, { authorization: 'Bearer good', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'initialize' });
+    expect(response.status).toBeGreaterThanOrEqual(400);
     expect(response.headers.get('mcp-session-id')).toBeNull();
     expect(env.store.size()).toBe(before);
   });

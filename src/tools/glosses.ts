@@ -10,7 +10,7 @@ import { MAX_NOTE_LENGTH, data, findDossier, type ApiDossierItem, type RunTool }
  * general one on the entry as a whole, which is a note about it, and glosses on its passages, with no colour. The
  * user validates, edits or removes them in VisuaLex. The text tool is always listed: it is how an application
  * quotes an entry verbatim (G-372). The gloss tool only while `apps/server` says glosses are on (`GET /features`,
- * asked at each session's start); nothing here confirms, edits or removes a gloss. No tool proposes coloured
+ * asked through `features.ts`); nothing here confirms, edits or removes a gloss. No tool proposes coloured
  * passages any more: highlighting is the user's gesture.
  */
 export const GLOSS_TOOL_SCOPES: Record<string, string[]> = {

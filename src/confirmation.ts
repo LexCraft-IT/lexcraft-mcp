@@ -9,8 +9,8 @@ import { CONFIRM_LABEL } from './confirm.js';
  * 2026-12-05-mcp-2026-07-28-design, §4.4). That revision has no request from the server to the client: the tool
  * answers `input_required` with the form, and the client calls the tool again with the user's answer. Between
  * the two calls the server keeps nothing, so what joins them travels through the client, as `requestState`, and
- * comes back as input an attacker may have written. On a 2025 session the SDK's shim sends the same question as
- * the pushed form of before and enters the tool again with the answer: one code path for both.
+ * comes back as input an attacker may have written. (A 2025 session is asked otherwise, inside the open call:
+ * `legacy/ask.ts`. Nothing travels through the client there, and nothing of this file but the form is used.)
  *
  * What makes an answer a confirmation, all of it:
  * - the state verifies (HMAC-SHA256, the SDK's codec) under a key made when the process starts, never stored:
@@ -132,14 +132,17 @@ export type Outcome =
   /** The state does not verify, or was used already: nothing is deleted, and it is said as an error. */
   | { kind: 'refused'; why: 'invalid' | 'used' };
 
+/** An outcome that ends the call with nothing deleted and nothing asked. */
+export type Unconfirmed = Extract<Outcome, { kind: 'cancelled' | 'refused' }>;
+
 /**
  * How a leg asks the user to confirm. The tools are written once against this: on MCP 2026-07-28 the question is
  * the `input_required` answer and the confirmation comes with the next call (`roundTrip`, below); on a 2025
  * session the form is pushed inside the open call, as it always was (`legacy/ask.ts`).
  */
 export interface Asker {
-  /** A call that cannot go on whatever it would delete; checked before anything is read. */
-  stale(ctx: ServerContext): Outcome | undefined;
+  /** A call that cannot go on whatever it would delete; checked before anything is read. Never a confirmation. */
+  stale(ctx: ServerContext): Unconfirmed | undefined;
   /** Asks the user about this operation, or reads the answer this call came with. */
   confirm(ctx: ServerContext, server: McpServer, operation: Operation): Promise<Outcome>;
 }
@@ -157,7 +160,7 @@ export const confirmationForm = (message: string) => ({
 const stateOf = (ctx: ServerContext): RoundState | undefined => ctx.mcpReq.requestState<RoundState>();
 
 /** Before anything is read: a call that came with a state that expired or does not verify ends here. */
-export function staleState(ctx: ServerContext): Outcome | undefined {
+export function staleState(ctx: ServerContext): Unconfirmed | undefined {
   const state = stateOf(ctx);
   if (!state || state.ok) return undefined;
   return state.reason === 'expired' ? { kind: 'cancelled', why: 'timeout' } : { kind: 'refused', why: 'invalid' };

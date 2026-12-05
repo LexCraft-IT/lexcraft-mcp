@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { hostHeaderValidation, toWebRequest } from '@modelcontextprotocol/node';
 import { rateLimit } from 'express-rate-limit';
-import { isLegacyRequest, type AuthInfo } from '@modelcontextprotocol/server';
+import { PROTOCOL_VERSION_META_KEY, isLegacyRequest, type AuthInfo } from '@modelcontextprotocol/server';
 import { authenticate, authInfoFor, type Caller } from './auth.js';
 import type { McpConfig } from './config.js';
 import { createConfirmations } from './confirmation.js';
@@ -56,6 +56,20 @@ function scopesNeeded(message: unknown): string[] {
 }
 
 type AuthedRequest = Request & { auth?: AuthInfo };
+
+/**
+ * Whether a message is the handshake of MCP 2025-11-25 and earlier: an `initialize` that carries no per-request
+ * envelope. MCP 2026-07-28 has no handshake, so such a request is a 2025 client's whatever else comes with it.
+ * The SDK's own test would refuse one sent under a header that names the new revision (as neither); it is served
+ * as before instead, negotiated down, so that a client that connected yesterday still does. An `initialize` that
+ * does carry the envelope is not a handshake: it goes to the new leg, which has no such method.
+ */
+const isHandshake = (body: unknown): boolean => {
+  const { method, params } = body as { method?: unknown; params?: { _meta?: unknown } };
+  if (method !== 'initialize') return false;
+  const meta = params?._meta;
+  return !(meta && typeof meta === 'object' && PROTOCOL_VERSION_META_KEY in meta);
+};
 
 /**
  * The MCP server: Streamable HTTP on one endpoint, behind the authorization server, in two legs (spec
@@ -145,7 +159,7 @@ export function createApp(
   }
 
   const features = createFeaturesReader(config, { freshMs: options.featuresFreshMs, staleMs: options.featuresStaleMs });
-  const legacy = createLegacyLeg(config, store, features);
+  const legacy = createLegacyLeg(config, store);
   // One per process: the key that seals a confirmation between two requests, and the confirmations already used.
   const confirmations = createConfirmations({ ttlMs: config.confirmationTimeoutMs });
   const modern = createModernLeg(config, features, confirmations);
@@ -179,10 +193,11 @@ export function createApp(
 
     req.auth = authInfoFor(caller);
     try {
-      // The SDK's own test of which revision a request speaks: one with no per-request envelope is a 2025
-      // client's. Everything else is the new leg's, its refusals included (a malformed envelope, a revision
-      // it does not serve): a request that claims the envelope must never be handed to a session.
-      const legacyRequest = await isLegacyRequest(await toWebRequest(req, req.body), req.body);
+      // A handshake is a 2025 client's. For the rest, the SDK's own test of which revision a request speaks: one
+      // with no per-request envelope is a 2025 client's too. Everything else is the new leg's, its refusals
+      // included (a malformed envelope, a revision it does not serve): a request that claims the envelope must
+      // never be handed to a session.
+      const legacyRequest = isHandshake(req.body) || (await isLegacyRequest(await toWebRequest(req, req.body), req.body));
       await (legacyRequest ? legacy.post(req, res, caller) : modern.handle(req, res));
     } catch (error) {
       failed(res, error);
@@ -226,8 +241,9 @@ export function createApp(
     sessions: store,
     /** Ends what is open on both legs: the sessions' streams, and the new leg's requests in flight. */
     closeLegs: async (): Promise<void> => {
-      await store.closeAll();
-      await modern.close();
+      // Each on its own: one leg failing to close must not leave the other open.
+      const closed = await Promise.allSettled([store.closeAll(), modern.close()]);
+      for (const outcome of closed) if (outcome.status === 'rejected') console.error('[mcp] a leg did not close cleanly');
     },
   });
 }

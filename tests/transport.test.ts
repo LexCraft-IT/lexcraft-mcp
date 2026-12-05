@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { rpc, rpcBody, startStubs } from './stubs.js';
 import { SERVER_INSTRUCTIONS } from '../src/build.js';
@@ -131,7 +131,17 @@ describe('what the new leg publishes', () => {
     expect(result.instructions).toBe(SERVER_INSTRUCTIONS);
     expect(result.ttlMs).toBe(300_000);
     expect(result.cacheScope).toBe('private');
-    expect((result.capabilities as { tools?: unknown }).tools).toBeDefined();
+    // It has tools, and never announces a change of them: a client has nothing to listen for.
+    expect(result.capabilities).toEqual({ tools: { listChanged: false } });
+  });
+
+  it('opens no stream to listen for changes it never announces', async () => {
+    const started = Date.now();
+    const response = await modern('subscriptions/listen', { notifications: { toolsListChanged: true } });
+    // Refused and over: the answer is whole, not a stream left open.
+    const body = await rpcBody(response);
+    expect(body.error ?? (body.result as { isError?: boolean } | undefined)?.isError).toBeTruthy();
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it('lists a switched tool only while the API says it is on', async () => {
@@ -141,6 +151,47 @@ describe('what the new leg publishes', () => {
     expect(await names()).toContain('lingolex_tracce');
     env.stub.features = 'down';
     expect(await names()).not.toContain('lingolex_tracce');
+  });
+});
+
+describe('shutdown and logs', () => {
+  it('closes both legs: a session’s stream and what the new leg has in flight', async () => {
+    const own = await startStubs();
+    try {
+      own.stub.tokens = { good: { active: true } };
+      const session = (await rpc(own.mcpUrl, initialize, { authorization: 'Bearer good' })).headers.get('mcp-session-id')!;
+      expect(own.store.size()).toBe(1);
+      const stream = await fetch(own.mcpUrl, { headers: { authorization: 'Bearer good', accept: 'text/event-stream', 'mcp-session-id': session, 'mcp-protocol-version': '2025-11-25' } });
+      expect(stream.status).toBe(200);
+      await own.app.closeLegs();
+      expect(own.store.size()).toBe(0);
+      // The stream ends: reading it to the end returns instead of hanging.
+      await stream.text();
+      // Closing twice is harmless.
+      await own.app.closeLegs();
+    } finally {
+      await own.close();
+    }
+  });
+
+  it('logs the kind of a refused request, never the words the client sent', async () => {
+    const lines: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...parts: unknown[]) => void lines.push(parts.join(' ')));
+    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => void lines.push(parts.join(' ')));
+    try {
+      await modern('tools/call', { name: 'strumento-inventato-dal-client', arguments: {} });
+      await rpc(
+        env.mcpUrl,
+        { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: { ...envelope(), 'io.modelcontextprotocol/protocolVersion': 'versione-inventata' } } },
+        { authorization: 'Bearer good', 'mcp-protocol-version': 'versione-inventata', 'mcp-method': 'tools/list' },
+      );
+      const written = lines.join('\n');
+      expect(written).not.toContain('strumento-inventato-dal-client');
+      expect(written).not.toContain('versione-inventata');
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

@@ -12,7 +12,7 @@ import { MATERIE } from './cards.js';
  * over S1's routes. The assistant creates a course, adds a module (lesson and verification together) or a final
  * exam, and reads the user's courses. Nothing here edits, moves or deletes: a correction is a new module naming the
  * one it supersedes, and the user withdraws or deletes in VisuaLex (G-377, Q9: the destructive tools stay three).
- * Listed only while `apps/server` has the switch `lingo_courses` on, asked at each session's start (fail closed).
+ * Listed only while `apps/server` has the switch `lingo_courses` on, asked through `features.ts` (fail closed).
  * The scopes join the one consent (G-379): no group of their own until #318's groups exist.
  *
  * The input schemas carry the shape and little else: the rules and the limits are in `lingolex_schema_card`'s text,

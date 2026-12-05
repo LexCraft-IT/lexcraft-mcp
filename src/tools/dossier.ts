@@ -6,7 +6,7 @@ import type { McpConfig } from '../config.js';
 import { NoAnswer, ToolError } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { TRASH_DAYS, deletionMessage } from '../confirm.js';
-import { canAsk, type Asker, type Outcome } from '../confirmation.js';
+import { canAsk, type Asker, type Outcome, type Unconfirmed } from '../confirmation.js';
 
 export const DELETE_SCOPE = 'content:delete';
 export const MAX_DELETIONS = 50;
@@ -34,6 +34,8 @@ export const NOT_A_CONFIRMATION: Record<Extract<Outcome, { kind: 'refused' }>['w
  * What a deletion tool answers while it has no confirmation: the question, why the user's answer deleted nothing,
  * or (thrown) why what came back is not a confirmation. Undefined only when the user confirmed.
  */
+export function unlessConfirmed(outcome: Unconfirmed): CallToolResult;
+export function unlessConfirmed(outcome: Outcome): CallToolResult | InputRequiredResult | undefined;
 export function unlessConfirmed(outcome: Outcome): CallToolResult | InputRequiredResult | undefined {
   switch (outcome.kind) {
     case 'confirmed':
@@ -628,7 +630,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
         if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
-        if (stale) return unlessConfirmed(stale)!;
+        if (stale) return unlessConfirmed(stale);
         const found = await findDossier(config, caller, dossier);
         const items = found.items ?? [];
         const wanted = [...new Set(voci)];
@@ -680,7 +682,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         // Before reading anything: a client that cannot ask, or an answer that came too late, costs nothing (spec §4.1).
         if (!canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
-        if (stale) return unlessConfirmed(stale)!;
+        if (stale) return unlessConfirmed(stale);
         const found = await findDossier(config, caller, dossier);
         const items = found.items ?? [];
         const taskCount = found.task_count ?? 0;

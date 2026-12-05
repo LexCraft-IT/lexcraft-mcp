@@ -48,7 +48,7 @@ const runner: RunTool = async (tool, ctx, body) => {
 /** What differs between the two legs: how the user is asked to confirm a deletion, and the options that go with it. */
 export interface Leg {
   asker: Asker;
-  options?: Pick<ServerOptions, 'requestState' | 'inputRequired'>;
+  options?: Pick<ServerOptions, 'requestState' | 'inputRequired' | 'capabilities'>;
 }
 
 /**
