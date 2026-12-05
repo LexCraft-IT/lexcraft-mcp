@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { rpc, startStubs } from './stubs.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { rpc, startStubs, eraOptions } from './stubs.js';
 
 // LC56: the case read in one call, an act file's text, an act deposited as a DOCX (new or a version).
 
@@ -24,7 +23,7 @@ const CONTESTO = {
 };
 
 async function connect(token = 'full') {
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }

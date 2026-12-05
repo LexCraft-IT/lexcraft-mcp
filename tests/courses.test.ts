@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { rpc, startStubs, type StubCourse } from './stubs.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { rpc, startStubs, type StubCourse, eraOptions } from './stubs.js';
 
 // Percorsi, M1 (spec 2026-10-23 §9): the course tools over S1's routes, listed only while the server has
 // `lingo_courses` on, on the one consent's two scopes (G-379).
@@ -77,7 +76,7 @@ beforeEach(() => {
 });
 
 async function connect(token = 'all') {
-  const client = new Client({ name: 'test', version: '1' });
+  const client = new Client({ name: 'test', version: '1' }, eraOptions());
   await client.connect(new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }
@@ -207,7 +206,7 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
     const refused = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...bad } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toBe(
-      'MCP error -32602: Input validation error: Invalid arguments for tool lingolex_aggiungi_modulo: ' +
+      'Input validation error: Invalid arguments for tool lingolex_aggiungi_modulo: ' +
         'Invalid option: expected one of "a"|"b"|"c"|"d"|"e"|"f" at blocchi[0].richiamo[0].corretta\n' +
         'Too small: expected array to have >=6 items at quiz',
     );
@@ -225,7 +224,7 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
     const refused = await client.callTool({ name: 'lingolex_aggiungi_esame', arguments: { percorso: 'p1', ...bad } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toBe(
-      'MCP error -32602: Input validation error: Invalid arguments for tool lingolex_aggiungi_esame: ' +
+      'Input validation error: Invalid arguments for tool lingolex_aggiungi_esame: ' +
         'Too small: expected array to have >=2 items at domande[1].opzioni\n' +
         'Too small: expected array to have >=3 items at aperta.rubrica',
     );

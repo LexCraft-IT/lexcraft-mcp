@@ -20,7 +20,7 @@ describe('the confirmations, the dossier tools and the instructions: the words a
   });
 
   it('the server instructions say LexCraft', async () => {
-    const { SERVER_INSTRUCTIONS } = await import('../src/server.js');
+    const { SERVER_INSTRUCTIONS } = await import('../src/build.js');
     expect(SERVER_INSTRUCTIONS).toContain('LexCraft');
     expect(SERVER_INSTRUCTIONS).not.toContain('VisuaLex');
   });

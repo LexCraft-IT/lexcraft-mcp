@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { RESOURCE, rpc, rpcBody, startStubs } from './stubs.js';
+import { RESOURCE, rpc, rpcBody, startStubs, eraOptions } from './stubs.js';
 import { createApp } from '../src/server.js';
 import { readConfig } from '../src/config.js';
 
@@ -39,7 +38,7 @@ const callTool = (name: string, args: Record<string, unknown> = {}) => ({
 });
 
 async function connect(token = 'good') {
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
   await client.connect(
     new StreamableHTTPClientTransport(new URL(env.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
   );
@@ -123,14 +122,56 @@ describe('the traces switch', () => {
 });
 
 describe('the protocol', () => {
-  it('negotiates a client that asks for 2026-07-28 down to 2025-11-25 (Claude Code asks for it first)', async () => {
-    const response = await rpc(env.mcpUrl, initialize('2026-07-28'), {
-      authorization: 'Bearer good',
-      'mcp-protocol-version': '2026-07-28',
-    });
-    expect(response.status).toBe(200);
-    const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
-    expect(body.result.protocolVersion).toBe('2025-11-25');
+  // A handshake is a 2025 request whatever it offers and whatever header it comes under (MCP 2026-07-28 has
+  // none): the 2025 leg answers with the latest it speaks, as it did before the new revision was served.
+  it('negotiates a handshake that asks for 2026-07-28 down to 2025-11-25 (Claude Code asked for it first)', async () => {
+    for (const headers of [{}, { 'mcp-protocol-version': '2026-07-28' }]) {
+      const response = await rpc(env.mcpUrl, initialize('2026-07-28'), { authorization: 'Bearer good', ...headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('mcp-session-id')).toBeTruthy();
+      const body = (await rpcBody(response)) as { result: { protocolVersion: string } };
+      expect(body.result.protocolVersion).toBe('2025-11-25');
+    }
+  });
+
+  // An `initialize` that carries the new revision's envelope is not a handshake: it is the new leg's, which has
+  // no such method. A request that claims the envelope never opens a session.
+  it('opens no session for an initialize that carries the new revision’s envelope', async () => {
+    const before = env.store.size();
+    const claimed = initialize('2026-07-28');
+    (claimed.params as Record<string, unknown>)._meta = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    const response = await rpc(env.mcpUrl, claimed, { authorization: 'Bearer good', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'initialize' });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.headers.get('mcp-session-id')).toBeNull();
+    // Nor for one whose envelope is incomplete, or names another revision: the claim alone keeps it from a session.
+    for (const meta of [{ 'io.modelcontextprotocol/protocolVersion': '2026-07-28' }, { 'io.modelcontextprotocol/protocolVersion': '2025-11-25' }, { 'io.modelcontextprotocol/protocolVersion': 7 }]) {
+      const partial = initialize('2026-07-28');
+      (partial.params as Record<string, unknown>)._meta = meta;
+      for (const headers of [{}, { 'mcp-protocol-version': '2026-07-28' }]) {
+        const answered = await rpc(env.mcpUrl, partial, { authorization: 'Bearer good', ...headers });
+        expect(answered.status).toBeGreaterThanOrEqual(400);
+        expect(answered.headers.get('mcp-session-id')).toBeNull();
+      }
+    }
+    expect(env.store.size()).toBe(before);
+  });
+
+  // A tool's name is the client's text: one that every object answers to (`constructor`, `toString`) is refused
+  // as a tool that cannot be called (the SDK's words: «not found» or «disabled»), not a failure of the server.
+  it('refuses a tool named like a member of every object, without failing', async () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const session = (await rpc(env.mcpUrl, initialize(), { authorization: 'Bearer good' })).headers.get('mcp-session-id')!;
+      const response = await rpc(env.mcpUrl, callTool(name), { authorization: 'Bearer good', 'mcp-session-id': session });
+      expect(response.status).toBe(200);
+      const body = (await rpcBody(response)) as { error?: { code: number; message: string } };
+      expect(body.error?.code).toBe(-32602);
+      expect(body.error?.message).toMatch(/not found|disabled/);
+    }
+    expect(env.stub.apiCalls).toEqual([]);
   });
 
   it('serves the SDK client end to end', async () => {
@@ -277,6 +318,19 @@ describe('exposure (production stack)', () => {
     expect(readConfig({ MCP_CLIENT_SECRET: 's', MCP_AUTH_URL: 'http://server:3001/' }).authUrl).toBe('http://server:3001');
   });
 
+  it('refuses a Host that is more than a name and a port, and logs nothing of it', async () => {
+    const lines: string[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => void lines.push(parts.join(' ')));
+    try {
+      for (const host of ['user@localhost', '[mcp] user=u tool=t outcome=ok:x@localhost', 'localhost/extra']) {
+        expect(await rawPost(env.mcpUrl, host, { authorization: 'Bearer good' })).toBe(403);
+      }
+      expect(lines.join('\n')).not.toMatch(/outcome=ok|user@/);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("refuses a Host that is not the endpoint's", async () => {
     expect(await rawPost(env.mcpUrl, 'evil.example')).toBe(403);
   });
@@ -305,7 +359,7 @@ describe('exposure (production stack)', () => {
   it('takes the token audience as the server stores it, whatever the case of the configured host', async () => {
     const { url, server } = await listen(createApp({ ...env.config, resource: 'http://LocalHost:3002/mcp' }));
     try {
-      const client = new Client({ name: 'test-client', version: '1.0.0' });
+      const client = new Client({ name: 'test-client', version: '1.0.0' }, eraOptions());
       await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: 'Bearer good' } } }));
       expect((await client.listTools()).tools.length).toBeGreaterThan(0);
       await client.close();

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { rpc, rpcBody, startStubs } from './stubs.js';
-import { MAX_SESSIONS_PER_GRANT, MAX_SESSIONS_PER_USER, SESSION_IDLE_MS, SessionStore } from '../src/sessions.js';
+import { MAX_SESSIONS_PER_GRANT, MAX_SESSIONS_PER_USER, SESSION_IDLE_MS, SessionStore } from '../src/legacy/sessions.js';
 
 // The MCP server keeps sessions (spec §4.5): the only way it can ask the user
 // to confirm inside a tool call. A session belongs to the user and the grant
@@ -198,7 +197,7 @@ describe('the process cap under pressure (security review of 8482fe66)', () => {
   });
 
   it('an initialize that fails leaves no server behind', async () => {
-    const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+    const { McpServer } = await import('@modelcontextprotocol/server');
     const close = vi.spyOn(McpServer.prototype, 'close');
     // An initialize the transport refuses: no Accept header for SSE.
     const refused = await fetch(env.mcpUrl, {
@@ -216,7 +215,7 @@ describe('the process cap under pressure (security review of 8482fe66)', () => {
 describe('review findings on PR 2', () => {
   it('M1. a session that fails while being built gives its reserved place back', async () => {
     const { createApp } = await import('../src/server.js');
-    const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+    const { McpServer } = await import('@modelcontextprotocol/server');
     const store = new SessionStore({ maxSessions: 1 });
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const s = createApp(env.config, { store }).listen(0, '127.0.0.1', () => resolve(s));
@@ -237,7 +236,7 @@ describe('review findings on PR 2', () => {
   });
 
   it('M2. a session the store could not take is closed, even with an id', async () => {
-    const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+    const { McpServer } = await import('@modelcontextprotocol/server');
     const close = vi.spyOn(McpServer.prototype, 'close');
     const add = vi.spyOn(env.store, 'add').mockRejectedValueOnce(new Error('could not close an old session'));
     const refused = await rpc(env.mcpUrl, initialize(), bearer('a'));

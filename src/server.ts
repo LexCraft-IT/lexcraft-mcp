@@ -1,22 +1,20 @@
-import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
+import { hostHeaderValidation, toWebRequest } from '@modelcontextprotocol/node';
 import { rateLimit } from 'express-rate-limit';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
-import { authenticate, authInfoFor, callerOf, type Caller } from './auth.js';
+import { PROTOCOL_VERSION_META_KEY, isLegacyRequest, type AuthInfo } from '@modelcontextprotocol/server';
+import { authenticate, authInfoFor, type Caller } from './auth.js';
 import type { McpConfig } from './config.js';
-import { ToolError } from './errors.js';
-import { SessionStore } from './sessions.js';
-import { TOOL_SCOPES, registerDossierTools, type RunTool } from './tools/dossier.js';
-import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE, registerCardTools } from './tools/cards.js';
-import { COURSE_SCHEMA_TEXT, COURSE_TOOL_SCOPES, registerCourseTools } from './tools/courses.js';
-import { GLOSS_TOOL_SCOPES, registerGlossTools, registerTextTool } from './tools/glosses.js';
-import { PRATICA_TOOL_SCOPES, registerPraticaTools } from './tools/pratica.js';
-import { TRACES_INSTRUCTIONS, TRACE_TOOL_SCOPES, registerTraceTools } from './tools/traces.js';
-import { readFeatures } from './features.js';
+import { createConfirmations } from './confirmation.js';
+import { createFeaturesReader } from './features.js';
+import { createLegacyLeg } from './legacy/leg.js';
+import { SessionStore } from './legacy/sessions.js';
+import { createModernLeg } from './modern.js';
+import { TOOL_SCOPES } from './tools/dossier.js';
+import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE } from './tools/cards.js';
+import { COURSE_TOOL_SCOPES } from './tools/courses.js';
+import { GLOSS_TOOL_SCOPES } from './tools/glosses.js';
+import { PRATICA_TOOL_SCOPES } from './tools/pratica.js';
+import { TRACE_TOOL_SCOPES } from './tools/traces.js';
 
 /** Hostnames always accepted besides the endpoint's: the health check calls the loopback. */
 const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
@@ -32,16 +30,6 @@ export const REQUESTS_PER_MINUTE = 300;
 // made while they are off needs no new sign-in when they come; the same for the traces' (`lingo:traces:read`).
 const ALL_SCOPES = ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'];
 
-/**
- * What the server is for, sent once at `initialize` (MCP `instructions`): a client that also has a
- * sources server should not bounce between the two to file an article, and a dossier is one call (D8 S1).
- */
-export const SERVER_INSTRUCTIONS =
-  'LexCraft: le pratiche dell’utente (casi di lavoro e temi di studio, con norme, sentenze e note) e le sue schede di studio di Learn. ' +
-  'Qui si leggono e si arricchiscono. Per una pratica basta una chiamata: omnilex_crea_dossier con l’elenco delle norme e delle sentenze a parole ' +
-  '(«art. 2043 c.c.», «Cass. civ., n. 31310/2024») e le note. Non verificare prima i riferimenti con altri strumenti: LexCraft li verifica alla fonte. ' +
-  'Cercare o studiare il testo di norme e sentenze fuori da una pratica si fa con altri strumenti.';
-
 /** The protected resource metadata URL for the endpoint (RFC 9728 §3.1). */
 export function resourceMetadataUrl(config: McpConfig): string {
   const url = new URL(config.resource);
@@ -56,30 +44,14 @@ function challenge(config: McpConfig, extra: Record<string, string> = {}): strin
     .join(', ')}`;
 }
 
-/** One log line per tool call: who, through what, which tool, how it went. Never arguments or tokens. */
-const runner: RunTool = async (tool, extra, body) => {
-    const caller = callerOf(extra);
-    try {
-      const result = await body(caller);
-      // A call the client cancelled ran its last step and stopped: its answer goes nowhere.
-      const outcome = extra.signal?.aborted ? 'cancelled' : 'ok';
-      console.info(`[mcp] user=${caller.userId} client=${caller.clientId} tool=${tool} outcome=${outcome}`);
-      return result;
-    } catch (error) {
-      const known = error instanceof ToolError;
-      console.info(`[mcp] user=${caller.userId} client=${caller.clientId} tool=${tool} outcome=${known ? 'refused' : 'error'}`);
-      if (!known) console.error(`[mcp] ${tool} failed:`, error instanceof Error ? error.message : 'unknown error');
-      const text = known ? error.message : 'Errore imprevisto: riprova tra poco.';
-      return { isError: true, content: [{ type: 'text', text }] } satisfies CallToolResult;
-    }
-};
-
 /** The scopes a JSON-RPC message needs before it reaches the tools: only `tools/call` needs any. */
 function scopesNeeded(message: unknown): string[] {
   if (!message || typeof message !== 'object') return [];
   const { method, params } = message as { method?: unknown; params?: { name?: unknown; arguments?: { modulo?: unknown } } };
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
-  const scopes = TOOL_SCOPES[params.name] ?? PRATICA_TOOL_SCOPES[params.name] ?? CARD_TOOL_SCOPES[params.name] ?? GLOSS_TOOL_SCOPES[params.name] ?? COURSE_TOOL_SCOPES[params.name] ?? TRACE_TOOL_SCOPES[params.name] ?? [];
+  // A table's own entry only: `constructor` or `toString` is a name a client can send, and every object has one.
+  const name = params.name;
+  const scopes = [TOOL_SCOPES, PRATICA_TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
   if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
@@ -87,19 +59,46 @@ function scopesNeeded(message: unknown): string[] {
 
 type AuthedRequest = Request & { auth?: AuthInfo };
 
-const sessionNotFound = (res: Response) =>
-  res.status(404).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Session not found' }, id: null });
+/** Whether a message claims to be of MCP 2026-07-28: it names a protocol revision in its own `_meta`. */
+const claimsEnvelope = (body: unknown): boolean => {
+  const meta = (body as { params?: { _meta?: unknown } }).params?._meta;
+  return Boolean(meta) && typeof meta === 'object' && Object.hasOwn(meta as object, PROTOCOL_VERSION_META_KEY);
+};
 
 /**
- * The MCP server (spec section 6; sessions: second round, §4.5): Streamable
- * HTTP on one endpoint, behind the authorization server. A session starts at
- * `initialize` and belongs to the user and grant of its token; it is what lets
- * a tool ask the user to confirm mid-call. Every request is introspected,
- * session or not. No token: 401 with the discovery header. A token without the
- * scope a tool needs: 403 `insufficient_scope`. It never reads the database
- * and never forwards the client's token to the API.
+ * Which leg serves a request. One that claims the envelope is the new leg's, always, its refusals included (a
+ * malformed envelope, a revision it does not serve): it must never be handed to a session. Of the rest, the
+ * handshake (`initialize`) is a 2025 client's whatever header it comes under: MCP 2026-07-28 has none, and the
+ * SDK's own test would refuse one sent under a header that names the new revision, which a client that connected
+ * yesterday may still send; it is served as before, negotiated down. Everything else is the SDK's test to say.
  */
-export function createApp(config: McpConfig, options: { store?: SessionStore; requestsPerMinute?: number } = {}) {
+async function isForSession(req: Request): Promise<boolean> {
+  if (claimsEnvelope(req.body)) return false;
+  if ((req.body as { method?: unknown }).method === 'initialize') return true;
+  return isLegacyRequest(await toWebRequest(req, req.body), req.body);
+}
+
+/**
+ * The MCP server: Streamable HTTP on one endpoint, behind the authorization server, in two legs (spec
+ * 2026-12-05-mcp-2026-07-28-design, §4.2). A request of MCP 2026-07-28 carries its revision and its client and
+ * is served on its own (`modern.ts`); a client of an earlier revision opens a session at `initialize`
+ * (`legacy/`). Whatever the leg, every request passes here first: the Host and Origin checks, the limit,
+ * introspection, the scope its tool needs. No token: 401 with the discovery header. A token without the scope a
+ * tool needs: 403 `insufficient_scope`. It never reads the database and never forwards the client's token to
+ * the API.
+ */
+export function createApp(
+  config: McpConfig,
+  options: {
+    store?: SessionStore;
+    requestsPerMinute?: number;
+    /** How long the API's features are remembered (`features.ts`); the tests ask every time. */
+    featuresFreshMs?: number;
+    featuresStaleMs?: number;
+    /** Confirmations one connection may spend at once (`confirmation.ts`); the suites spend hundreds in seconds. */
+    confirmationsPerGrant?: number;
+  } = {},
+) {
   const store = options.store ?? new SessionStore();
   const app = express();
   app.disable('x-powered-by');
@@ -111,7 +110,16 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
 
   // DNS rebinding: only the endpoint's own hostname, and the loopback names
   // (a rebinding page sends its own hostname, never these). On every bind.
-  app.use(hostHeaderValidation([...new Set([new URL(config.resource).hostname, ...LOOPBACK_NAMES])]));
+  const hostAllowed = hostHeaderValidation([...new Set([new URL(config.resource).hostname, ...LOOPBACK_NAMES])]);
+  app.use((req, res, next) => {
+    // A Host is a name and a port. Anything more (`user@name` parses to the name, and would pass the guard) is refused.
+    if (!/^[A-Za-z0-9.\-:[\]]*$/.test(req.headers.host ?? '')) {
+      res.status(403).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Invalid Host header' }, id: null });
+      return;
+    }
+    // The guard answers 403 itself when the Host is not one of ours.
+    if (hostAllowed(req, res)) next();
+  });
 
   // A browser page may not drive the server unless its origin is listed;
   // native clients (Claude Code, LibreLex) send no Origin header.
@@ -164,9 +172,16 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
     return undefined;
   }
 
-  const sessionId = (req: Request): string | undefined => {
-    const value = req.headers['mcp-session-id'];
-    return typeof value === 'string' && value ? value : undefined;
+  const features = createFeaturesReader(config, { freshMs: options.featuresFreshMs, staleMs: options.featuresStaleMs });
+  const legacy = createLegacyLeg(config, store);
+  // One per process: the key that seals a confirmation between two requests, and the confirmations already used.
+  const confirmations = createConfirmations({ ttlMs: config.confirmationTimeoutMs, maxUsedPerGrant: options.confirmationsPerGrant });
+  const modern = createModernLeg(config, features, confirmations);
+
+  const failed = (res: Response, error: unknown) => {
+    // The kind of error, never its words: they may quote what the caller sent (a header, a name).
+    console.error(`[mcp] request failed: ${error instanceof Error ? error.name : 'unknown error'}`);
+    if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
   };
 
   app.post(endpoint, express.json({ limit: '1mb' }), async (req: AuthedRequest, res: Response) => {
@@ -193,86 +208,22 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
 
     req.auth = authInfoFor(caller);
     try {
-      const id = sessionId(req);
-      if (id) {
-        const session = store.find(id, caller);
-        if (!session) return void sessionNotFound(res);
-        await session.transport.handleRequest(req, res, req.body);
-        return;
-      }
-      if ((req.body as { method?: unknown }).method !== 'initialize') {
-        res.status(400).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Bad Request: no session; start with initialize' }, id: null });
-        return;
-      }
-      await store.sweep();
-      if (!store.reserve()) {
-        res.status(503).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Too many open sessions: retry later' }, id: null });
-        return;
-      }
-      let server: McpServer | undefined;
-      let transport: StreamableHTTPServerTransport | undefined;
-      try {
-        // What the server has on, asked once per session (closed when it cannot say): the glosses (D8), the
-        // courses (Percorsi, M1) and the exam traces, whose tools and card parameters are listed only then.
-        const features = await readFeatures(config);
-        // The traces' lines only while their tools exist: instructions never name a tool the session lacks.
-        const instructions = features.traces ? `${SERVER_INSTRUCTIONS}${TRACES_INSTRUCTIONS}` : SERVER_INSTRUCTIONS;
-        server = new McpServer({ name: 'visualex', version: '0.1.0' }, { capabilities: { tools: {} }, instructions });
-        registerDossierTools(server, config, runner, { articleParts: features.articleParts });
-        registerPraticaTools(server, config, runner);
-        registerCardTools(server, config, runner, features.courses ? COURSE_SCHEMA_TEXT : undefined);
-        // An entry's text, always (G-372).
-        registerTextTool(server, config, runner);
-        if (features.glosses) registerGlossTools(server, config, runner);
-        if (features.courses) registerCourseTools(server, config, runner);
-        if (features.traces) registerTraceTools(server, config, runner);
-        const opened = server;
-        // No JSON responses: a tool that asks the user to confirm sends that
-        // request back on the call's own SSE stream.
-        const created: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: (newId) =>
-            store.add({ id: newId, userId: caller.userId, grantId: caller.grantId, transport: created, server: opened, lastSeen: Date.now() }),
-        });
-        transport = created;
-        created.onclose = () => {
-          if (created.sessionId) void store.close(created.sessionId);
-        };
-        await server.connect(created);
-        await created.handleRequest(req, res, req.body);
-      } finally {
-        store.release();
-        // What did not become a session in the store (refused, failed, not taken) must not stay alive.
-        if (!transport?.sessionId || !store.has(transport.sessionId)) {
-          await transport?.close();
-          await server?.close();
-        }
-      }
+      const legacyRequest = await isForSession(req);
+      await (legacyRequest ? legacy.post(req, res, caller) : modern.handle(req, res));
     } catch (error) {
-      console.error('[mcp] request failed:', error instanceof Error ? error.message : 'unknown error');
-      if (!res.headersSent) {
-        res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
-      }
+      failed(res, error);
     }
   });
 
-  // GET opens the session's server-to-client stream; DELETE ends the session.
+  // GET opens a session's server-to-client stream; DELETE ends the session.
   const onSession = async (req: AuthedRequest, res: Response) => {
     const caller = await callerOrRefuse(req, res);
     if (!caller) return;
-    const id = sessionId(req);
-    if (!id) {
-      res.status(400).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Bad Request: Mcp-Session-Id required' }, id: null });
-      return;
-    }
-    const session = store.find(id, caller);
-    if (!session) return void sessionNotFound(res);
     req.auth = authInfoFor(caller);
     try {
-      await session.transport.handleRequest(req, res);
+      await legacy.session(req, res, caller);
     } catch (error) {
-      console.error('[mcp] request failed:', error instanceof Error ? error.message : 'unknown error');
-      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
+      failed(res, error);
     }
   };
   app.get(endpoint, onSession);
@@ -297,5 +248,13 @@ export function createApp(config: McpConfig, options: { store?: SessionStore; re
     res.status(status).json({ jsonrpc: '2.0', error: { code: status === 500 ? -32603 : -32600, message: status === 500 ? 'Internal error' : 'Invalid Request' }, id: null });
   });
 
-  return Object.assign(app, { sessions: store });
+  return Object.assign(app, {
+    sessions: store,
+    /** Ends what is open on both legs: the sessions' streams, and the new leg's requests in flight. */
+    closeLegs: async (): Promise<void> => {
+      // Each on its own: one leg failing to close must not leave the other open.
+      const closed = await Promise.allSettled([store.closeAll(), modern.close()]);
+      for (const outcome of closed) if (outcome.status === 'rejected') console.error('[mcp] a leg did not close cleanly');
+    },
+  });
 }
