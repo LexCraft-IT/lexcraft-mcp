@@ -26,7 +26,10 @@ export const SERVER_INSTRUCTIONS =
 /** A tool switched on in the API shows in a client's list within this time (MCP 2026-07-28, `ttlMs`). */
 const LIST_CACHE = { ttlMs: 5 * 60_000, cacheScope: 'private' } as const;
 
-/** One log line per tool call: who, through what, which tool, how it went. Never arguments or tokens. */
+/**
+ * One log line per tool call: which tool and how it went. Never who (no user or client id: G-678 §6 #17), arguments,
+ * tokens or an error's message (it may quote what was asked): an unexpected error is logged by its kind.
+ */
 const runner: RunTool = async (tool, ctx, body) => {
   const caller = callerOf(ctx);
   try {
@@ -34,12 +37,12 @@ const runner: RunTool = async (tool, ctx, body) => {
     // A call the client cancelled ran its last step and stopped: its answer goes nowhere. A deletion that
     // answered with its question to the user has done nothing yet.
     const outcome = ctx.mcpReq.signal.aborted ? 'cancelled' : isQuestion(result) ? 'asked' : 'ok';
-    console.info(`[mcp] user=${caller.userId} client=${caller.clientId} tool=${tool} outcome=${outcome}`);
+    console.info(`[mcp] tool=${tool} outcome=${outcome}`);
     return result;
   } catch (error) {
     const known = error instanceof ToolError;
-    console.info(`[mcp] user=${caller.userId} client=${caller.clientId} tool=${tool} outcome=${known ? 'refused' : 'error'}`);
-    if (!known) console.error(`[mcp] ${tool} failed:`, error instanceof Error ? error.message : 'unknown error');
+    console.info(`[mcp] tool=${tool} outcome=${known ? 'refused' : 'error'}`);
+    if (!known) console.error(`[mcp] ${tool} failed: ${error instanceof Error ? error.name : 'unknown error'}`);
     const text = known ? error.message : 'Errore imprevisto: riprova tra poco.';
     return { isError: true, content: [{ type: 'text', text }] } satisfies CallToolResult;
   }
