@@ -259,10 +259,11 @@ describe('another holder (the desktop app\'s local server)', () => {
 
   it('binds the state to the connection, and needs no online caller', async () => {
     const confirmations = createConfirmations({ ttlMs: 300_000, holderOf: connectionOf });
-    const state = await confirmations.mint('digest-1', local('c1'));
-    expect(await confirmations.verify(state, local('c1'))).toMatchObject({ ok: true, digest: 'digest-1' });
-    expect(await confirmations.verify(state, local('c2'))).toEqual({ ok: false, reason: 'invalid' });
-    expect(Buffer.from(state.split('.')[1], 'base64url').toString()).not.toContain('c1');
+    // A connection's name that no random uuid or digest of the state can hold by chance.
+    const state = await confirmations.mint('digest-1', local('connection-alpha'));
+    expect(await confirmations.verify(state, local('connection-alpha'))).toMatchObject({ ok: true, digest: 'digest-1' });
+    expect(await confirmations.verify(state, local('connection-beta'))).toEqual({ ok: false, reason: 'invalid' });
+    expect(Buffer.from(state.split('.')[1], 'base64url').toString()).not.toContain('connection-alpha');
   });
 
   it('counts the used identifiers under the connection that spends them', async () => {
