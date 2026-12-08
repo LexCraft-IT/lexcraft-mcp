@@ -52,7 +52,30 @@ export interface Confirmations {
    * mark are one step.
    */
   consume(jti: string, grantId: string): 'ok' | 'used' | 'full';
+  /** Whose confirmations a call spends: the key `consume` counts them under (online, the grant). */
+  spenderOf(ctx: ServerContext): string;
   size(): number;
+}
+
+/**
+ * Who a confirmation belongs to. `binding` is sealed into the state (as a keyed tag, never as these values): a state
+ * presented by anyone else is refused. `spender` is the key the used identifiers are counted under, so that one
+ * connection cannot fill the list for the others. Each part in its own place, so no value of one can pass for the start
+ * of the next.
+ */
+export interface Holder {
+  binding: string;
+  spender: string;
+}
+
+/**
+ * The online server's holder: the user, the grant and the client of the token introspected for this request. The
+ * token is not part of it: a client that refreshed its token meanwhile is the same caller. The desktop app's local
+ * server, which has no OAuth caller, passes its own (the connection that called).
+ */
+export function onlineHolder(ctx: ServerContext): Holder {
+  const caller = callerOf(ctx);
+  return { binding: JSON.stringify([caller.userId, caller.grantId, caller.clientId]), spender: caller.grantId };
 }
 
 interface Sealed {
@@ -60,20 +83,23 @@ interface Sealed {
   digest: string;
 }
 
-export function createConfirmations(options: { ttlMs: number; now?: () => number; maxUsed?: number; maxUsedPerGrant?: number }): Confirmations {
-  const { ttlMs, now = Date.now, maxUsed = MAX_USED, maxUsedPerGrant = MAX_USED_PER_GRANT } = options;
+export function createConfirmations(options: {
+  ttlMs: number;
+  now?: () => number;
+  maxUsed?: number;
+  maxUsedPerGrant?: number;
+  /** Who a call's confirmations belong to; the online server's caller when absent. */
+  holderOf?: (ctx: ServerContext) => Holder;
+}): Confirmations {
+  const { ttlMs, now = Date.now, maxUsed = MAX_USED, maxUsedPerGrant = MAX_USED_PER_GRANT, holderOf = onlineHolder } = options;
   // The codec counts in seconds: a state lives the wait rounded up.
   const ttlSeconds = Math.ceil(ttlMs / 1000);
   const codec = createRequestStateCodec<Sealed>({
     key: randomBytes(32),
     ttlSeconds,
-    // Stored in the state as a keyed tag, never as these values. The token is not part of it: a client that
-    // refreshed its token meanwhile is the same caller.
-    // As JSON, each part in its own place: no value of one part can pass for the start of the next.
-    bind: (ctx) => {
-      const caller = callerOf(ctx);
-      return JSON.stringify([ctx.mcpReq.method, caller.userId, caller.grantId, caller.clientId]);
-    },
+    // Stored in the state as a keyed tag, never as these values (`Holder`). As JSON, each part in its own place: no
+    // value of one part can pass for the start of the next.
+    bind: (ctx) => JSON.stringify([ctx.mcpReq.method, holderOf(ctx).binding]),
   });
   /** jti → whose it was, and when its state can no longer verify, so the identifier need not be remembered. */
   const used = new Map<string, { grantId: string; until: number }>();
@@ -104,6 +130,7 @@ export function createConfirmations(options: { ttlMs: number; now?: () => number
       used.set(jti, { grantId, until: now() + ttlSeconds * 1000 + 1000 });
       return 'ok';
     },
+    spenderOf: (ctx) => holderOf(ctx).spender,
     size: () => used.size,
   };
 }
@@ -208,7 +235,7 @@ export async function confirm(ctx: ServerContext, confirmations: Confirmations, 
     if (answer.kind === 'elicit') {
       // One state, one answer, whatever it is. Marked before anything is deleted: of two presentations at the
       // same moment, one finds it used.
-      const marked = confirmations.consume(state.jti, callerOf(ctx).grantId);
+      const marked = confirmations.consume(state.jti, confirmations.spenderOf(ctx));
       if (marked !== 'ok') return { kind: 'refused', why: marked === 'used' ? 'used' : 'busy' };
       if (answer.action !== 'accept') return { kind: 'cancelled', why: 'declined' };
       return (answer.content as { [CONFIRM_KEY]?: unknown } | undefined)?.[CONFIRM_KEY] === true ? { kind: 'confirmed' } : { kind: 'cancelled', why: 'unticked' };

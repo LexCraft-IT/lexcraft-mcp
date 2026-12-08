@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { authInfoFor, type Caller } from '../src/auth.js';
-import { CONFIRM_KEY, confirm, createConfirmations, operationDigest, roundTrip, showsForms, staleState, type RoundState } from '../src/confirmation.js';
+import { CONFIRM_KEY, confirm, createConfirmations, onlineHolder, operationDigest, roundTrip, showsForms, staleState, type Holder, type RoundState } from '../src/confirmation.js';
 import { pushedForm } from '../src/legacy/ask.js';
 
 // The deletion confirmation between the two calls of MCP 2026-07-28 (spec 2026-12-05, §4.4): what joins them
@@ -243,6 +243,45 @@ describe('confirm', () => {
     const together = await Promise.all([1, 2, 3].map(() => confirm(context({ state: sound('j2'), responses: accept }), confirmations, OPERATION)));
     expect(together.filter((outcome) => outcome.kind === 'confirmed')).toHaveLength(1);
     expect(together.filter((outcome) => outcome.kind === 'refused')).toHaveLength(2);
+  });
+});
+
+describe('another holder (the desktop app\'s local server)', () => {
+  // The local server has no OAuth caller: a confirmation belongs to the connection that called. Here the connection
+  // rides in the context the way the local entry will carry it; what matters is that the module asks only `holderOf`.
+  const connectionOf = (ctx: ServerContext): Holder => {
+    const id = (ctx as unknown as { connection?: string }).connection;
+    if (!id) throw new Error('no connection');
+    return { binding: JSON.stringify(['local', id]), spender: id };
+  };
+  const local = (connection: string, options: { state?: RoundState; responses?: Record<string, unknown> } = {}): ServerContext =>
+    ({ mcpReq: { method: 'tools/call', inputResponses: options.responses, requestState: () => options.state }, connection }) as unknown as ServerContext;
+
+  it('binds the state to the connection, and needs no online caller', async () => {
+    const confirmations = createConfirmations({ ttlMs: 300_000, holderOf: connectionOf });
+    const state = await confirmations.mint('digest-1', local('c1'));
+    expect(await confirmations.verify(state, local('c1'))).toMatchObject({ ok: true, digest: 'digest-1' });
+    expect(await confirmations.verify(state, local('c2'))).toEqual({ ok: false, reason: 'invalid' });
+    expect(Buffer.from(state.split('.')[1], 'base64url').toString()).not.toContain('c1');
+  });
+
+  it('counts the used identifiers under the connection that spends them', async () => {
+    const confirmations = createConfirmations({ ttlMs: 300_000, holderOf: connectionOf, maxUsedPerGrant: 1 });
+    const digest = operationDigest(OPERATION);
+    const sound = (jti: string): RoundState => ({ ok: true, jti, digest });
+    expect(await confirm(local('c1', { state: sound('j1'), responses: accept }), confirmations, OPERATION)).toEqual({ kind: 'confirmed' });
+    expect(await confirm(local('c1', { state: sound('j2'), responses: accept }), confirmations, OPERATION)).toEqual({ kind: 'refused', why: 'busy' });
+    // Another connection has its own share.
+    expect(await confirm(local('c2', { state: sound('j3'), responses: accept }), confirmations, OPERATION)).toEqual({ kind: 'confirmed' });
+  });
+
+  it('a state of the online holder is not one of a local connection, nor the other way round', async () => {
+    const online = createConfirmations({ ttlMs: 300_000 });
+    expect(online.spenderOf(context())).toBe('grant-1');
+    expect(onlineHolder(context()).spender).toBe('grant-1');
+    const shared = createConfirmations({ ttlMs: 300_000, holderOf: (ctx) => ((ctx as unknown as { connection?: string }).connection ? connectionOf(ctx) : onlineHolder(ctx)) });
+    const minted = await shared.mint('digest-1', context());
+    expect(await shared.verify(minted, local('grant-1'))).toEqual({ ok: false, reason: 'invalid' });
   });
 });
 
