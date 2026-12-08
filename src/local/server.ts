@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, ServerContext, ServerOptions } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Asker, Outcome, Unconfirmed } from '../confirmation.js';
-import { AppClosed, type Core, type CoreAnswer } from './core.js';
+import { AppClosed, NotLexCraft, type Core, type CoreAnswer } from './core.js';
 import { TOOLS, checkArguments, needsYes, type CoreRequest, type ToolDef } from './tools.js';
 
 /**
@@ -17,6 +17,7 @@ export const LOCAL_INSTRUCTIONS =
   'festivi e agli elenchi chiedono conferma all’utente con una finestra che il modello non può compilare.';
 
 export const APP_CLOSED = 'LexCraft è chiusa: aprila e riprova.';
+export const NOT_LEXCRAFT = 'All’indirizzo di LexCraft risponde un altro programma: non gli ho inviato nulla. Chiudi e riapri LexCraft, poi riprova.';
 const UNEXPECTED = 'Risposta inattesa da LexCraft: riprova tra poco.';
 const AFTER_YES_UNREACHABLE = 'LexCraft non ha risposto dopo la conferma: l’operazione potrebbe essere avvenuta. Controlla nell’app prima di riprovare.';
 export const CANNOT_ASK = 'Questa app AI non può chiederti conferma, quindi da qui non si fa: fallo dall’app LexCraft.';
@@ -107,6 +108,10 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
           outcome = 'app_closed';
           return failure(APP_CLOSED);
         }
+        if (error instanceof NotLexCraft) {
+          outcome = 'not_lexcraft';
+          return failure(NOT_LEXCRAFT);
+        }
         outcome = 'error';
         return failure(UNEXPECTED);
       } finally {
@@ -137,7 +142,15 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
     if (!asker.canAsk(ctx, server)) return failure(CANNOT_ASK);
     const stale = asker.stale(ctx);
     if (stale) return await unconfirmed(stale, def.name);
-    const message = (def.question ?? (() => ''))(args);
+    // What goes, as the app stores it: read just before asking. A row that is not there is said at once.
+    let stored: unknown;
+    const look = def.look?.(args);
+    if (look) {
+      const seen = await callOne(core, def.name, look);
+      if (seen.status >= 400) return failure(refusal(seen));
+      stored = seen.body;
+    }
+    const message = (def.question ?? (() => ''))(args, stored);
     const result = await asker.confirm(ctx, server, { tool: def.name, args, ids: [request.method, request.path], message });
     // Each step is recorded before the answer goes back: the app's events miss none of them (best effort: a step
     // that could not be recorded never changes what the user is told).
@@ -152,7 +165,7 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
     try {
       answer = await callOne(core, def.name, request, ticket);
     } catch (error) {
-      if (error instanceof AppClosed) return failure(AFTER_YES_UNREACHABLE);
+      if (error instanceof AppClosed || error instanceof NotLexCraft) return failure(AFTER_YES_UNREACHABLE);
       throw error;
     }
     return answer.status < 400 ? data(answer.body ?? { fatto: true }) : failure(refusal(answer));

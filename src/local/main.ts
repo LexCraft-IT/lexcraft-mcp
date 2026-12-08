@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { CONFIRMATION_TIMEOUT_MS } from '../confirm.js';
@@ -11,7 +13,7 @@ import { buildLocalServer } from './server.js';
  * The desktop app's local MCP (lexcraft-core's spec `2026-12-08-desktop-local-mcp-design.md`): launched by the lawyer's
  * AI application over stdio, with the two variables the app's shell wrote in that application's configuration when
  * the lawyer connected it:
- * - `LEXCRAFT_MCP_TOKEN`: the connection's token;
+ * - `LEXCRAFT_MCP_TOKEN_FILE`: the file that holds the connection's token (or `LEXCRAFT_MCP_TOKEN`, the token itself);
  * - `LEXCRAFT_MCP_ADDRESS`: the app's socket (macOS, Linux) or named pipe (Windows).
  *
  * stdout is the protocol's: every line of the process's own goes to stderr, and never an argument, a token or an
@@ -22,10 +24,29 @@ import { buildLocalServer } from './server.js';
 // Nothing but the protocol on stdout: a stray console line would break the client's reading of it.
 console.log = console.info = console.warn = console.debug = (...parts: unknown[]) => void process.stderr.write(`${parts.map(String).join(' ')}\n`);
 
-const token = process.env.LEXCRAFT_MCP_TOKEN ?? '';
+/**
+ * The token: from `LEXCRAFT_MCP_TOKEN_FILE`, the file the app's shell wrote (the attack review of 8 December: never on a
+ * command line or in text to copy), which must be a regular file of this user that no one else can read or write; or
+ * from `LEXCRAFT_MCP_TOKEN` itself.
+ */
+function readToken(): string {
+  const file = process.env.LEXCRAFT_MCP_TOKEN_FILE;
+  if (!file) return process.env.LEXCRAFT_MCP_TOKEN ?? '';
+  try {
+    if (!path.isAbsolute(file)) return '';
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile()) return '';
+    if (process.platform !== 'win32' && ((stat.mode & 0o077) !== 0 || (typeof process.getuid === 'function' && stat.uid !== process.getuid()))) return '';
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+const token = readToken();
 const address = process.env.LEXCRAFT_MCP_ADDRESS ?? '';
 if (!TOKEN.test(token) || !address) {
-  process.stderr.write('[lexcraft-work] LEXCRAFT_MCP_TOKEN or LEXCRAFT_MCP_ADDRESS is missing: connect this application again from LexCraft\'s Settings\n');
+  process.stderr.write('[lexcraft-work] the connection\'s token or address is missing or unreadable: connect this application again from LexCraft\'s Settings\n');
   process.exit(1);
 }
 

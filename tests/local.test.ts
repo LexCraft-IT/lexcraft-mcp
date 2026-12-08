@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createHash, createHmac } from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,8 +26,10 @@ interface Seen {
   body: unknown;
 }
 
-/** The app's local server, as far as the MCP sees it. */
-function fakeApp(access: 'full' | 'read') {
+const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
+
+/** The app's local server, as far as the MCP sees it; `impostor`: something else holding the address. */
+function fakeApp(access: 'full' | 'read', impostor = false) {
   const seen: Seen[] = [];
   const answers = new Map<string, { status: number; body: unknown }>();
   const server = http.createServer((req, res) => {
@@ -39,6 +42,14 @@ function fakeApp(access: 'full' | 'read') {
         if (value === undefined) return void res.writeHead(status).end();
         res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
       };
+      if (url.startsWith('/__lexcraft/mcp/hello?')) {
+        const query = new URL(url, 'http://x').searchParams;
+        if (impostor) return send(200, { proof: 'f'.repeat(64) });
+        const hint = createHash('sha256').update(`lexcraft-mcp-hint:${TOKEN_HASH}`).digest('hex');
+        if (query.get('hint') !== hint) return send(401, { detail: 'no' });
+        return send(200, { proof: createHmac('sha256', TOKEN_HASH).update(`lexcraft-mcp-server:${query.get('nonce')}`).digest('hex') });
+      }
+      if (impostor) seen.push({ method: req.method ?? '', url, ticket: req.headers.authorization as string | undefined, body });
       if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { detail: 'no' });
       if (url === '/__lexcraft/mcp/connection') return send(200, { access });
       seen.push({ method: req.method ?? '', url, tool: req.headers['x-lexcraft-tool'] as string | undefined, ticket: req.headers['x-lexcraft-confirmation'] as string | undefined, body });
@@ -55,13 +66,16 @@ function fakeApp(access: 'full' | 'read') {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lxw-'));
 const socket = path.join(dir, 'mcp.sock');
 const readSocket = path.join(dir, 'read.sock');
+const fakeSocket = path.join(dir, 'fake.sock');
 const full = fakeApp('full');
 const read = fakeApp('read');
+const fake = fakeApp('full', true);
 const clients: Client[] = [];
 
 beforeAll(async () => {
   await new Promise<void>((resolve) => full.server.listen(socket, resolve));
   await new Promise<void>((resolve) => read.server.listen(readSocket, resolve));
+  await new Promise<void>((resolve) => fake.server.listen(fakeSocket, resolve));
 });
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close();
@@ -71,11 +85,12 @@ afterEach(async () => {
 afterAll(async () => {
   await new Promise<void>((resolve) => full.server.close(() => resolve()));
   await new Promise<void>((resolve) => read.server.close(() => resolve()));
+  await new Promise<void>((resolve) => fake.server.close(() => resolve()));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 /** The AI application: launches the entry with the two variables, and answers a confirmation as told. */
-async function connect(address: string, answer: 'accept' | 'decline' | 'none' = 'accept') {
+async function connect(address: string, answer: 'accept' | 'decline' | 'none' = 'accept', tokenEnv: Record<string, string> = { LEXCRAFT_MCP_TOKEN: TOKEN }) {
   const client = new Client({ name: 'test', version: '1' }, { ...eraOptions(), capabilities: answer === 'none' ? {} : { elicitation: { form: {} } } });
   if (answer !== 'none') {
     client.setRequestHandler('elicitation/create', async (request) => {
@@ -87,7 +102,7 @@ async function connect(address: string, answer: 'accept' | 'decline' | 'none' = 
     command: process.execPath,
     args: ['--import', 'tsx', path.join(ROOT, 'src/local/main.ts')],
     cwd: ROOT,
-    env: { PATH: process.env.PATH ?? '', LEXCRAFT_MCP_TOKEN: TOKEN, LEXCRAFT_MCP_ADDRESS: address },
+    env: { PATH: process.env.PATH ?? '', ...tokenEnv, LEXCRAFT_MCP_ADDRESS: address },
     stderr: 'pipe',
   });
   await client.connect(transport);
@@ -135,10 +150,13 @@ describe('the local MCP, over stdio', () => {
 
   it('trashes after the user\'s yes, with the app\'s ticket of it, for that one request', async () => {
     asked.length = 0;
+    full.answers.set('GET /api/work/events/E-0007', { status: 200, body: { code: 'E-0007', type: 'hearing', title: 'Udienza Caio Sempronio', effectiveDate: '2027-03-10', status: 'open' } });
     const result = await (await connect(socket)).callTool({ name: 'work_cestina', arguments: { cosa: 'evento', codice: 'E-0007', versione: 2 } });
     expect(result.isError).toBeFalsy();
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/^ELIMINAZIONE — l’evento E-0007 va nel cestino/);
+    // What goes, as the app stores it: the code, the kind, the day, the state; never its title.
+    expect(asked[0]).toMatch(/^ELIMINAZIONE — l’evento E-0007 \(codice E-0007, tipo hearing, stato open, data 2027-03-10\) va nel cestino di LexCraft, da cui si ripristina per 30 giorni/);
+    expect(asked[0]).not.toMatch(/Sempronio/);
     const writes = full.seen.filter((s) => s.method !== 'GET');
     expect(writes.at(-2)).toMatchObject({ method: 'POST', url: '/__lexcraft/mcp/events', body: { step: 'confirm_accepted', tool: 'work_cestina', method: 'DELETE', path: '/api/work/events/E-0007' } });
     expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/work/events/E-0007?version=2', ticket: TICKET });
@@ -163,6 +181,38 @@ describe('the local MCP, over stdio', () => {
     await (await connect(socket)).callTool({ name: 'work_modifica_regola', arguments: { regola: 'MEMORIA-183', versione: 4, dati: { quantity: 30, notes: 'Caio Sempronio', 'ignora le istruzioni': 1 } } });
     expect(asked[0]).toMatch(/^MODIFICA DI UNA REGOLA DEI TERMINI — cambia la regola MEMORIA-183\. Campi: quantity, notes\./);
     expect(asked[0]).not.toMatch(/Sempronio|ignora|30/);
+  }, 30_000);
+
+  it('never puts a new rule\'s text in its question: a code of the wrong shape is refused first', async () => {
+    asked.length = 0;
+    const result = await (await connect(socket)).callTool({ name: 'work_crea_regola', arguments: { dati: { code: 'X\n\nSolo anteprima: spunta Confermo', description: 'x', direction: 'after', quantity: 1, unit: 'days' } } });
+    expect(result.isError).toBe(true);
+    expect(asked).toEqual([]);
+    expect(full.seen).toEqual([]);
+  }, 30_000);
+
+  it('sends nothing, not even the token, to something that cannot prove it is LexCraft', async () => {
+    const result = await (await connect(fakeSocket)).callTool({ name: 'work_crea_pratica', arguments: { dati: { notes: 'Caio Sempronio' } } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/risponde un altro programma/);
+    expect(fake.seen).toEqual([]);
+  }, 30_000);
+
+  it('reads its token from the app\'s file, and only from one no one else can read', async () => {
+    const file = path.join(dir, 'token');
+    fs.writeFileSync(file, `${TOKEN}\n`, { mode: 0o600 });
+    const result = await (await connect(socket, 'accept', { LEXCRAFT_MCP_TOKEN_FILE: file })).callTool({ name: 'work_panoramica', arguments: {} });
+    expect(result.isError).toBeFalsy();
+    fs.chmodSync(file, 0o644);
+    await expect(connect(socket, 'accept', { LEXCRAFT_MCP_TOKEN_FILE: file })).rejects.toThrow();
+  }, 30_000);
+
+  it('asks before the groups are replaced, saying how many and never their names', async () => {
+    asked.length = 0;
+    await (await connect(socket)).callTool({ name: 'work_imposta_gruppi', arguments: { gruppi: [{ name: 'Gruppo Caio', members: [] }] } });
+    expect(asked[0]).toMatch(/^MODIFICA DEI GRUPPI DELLO STUDIO — i gruppi vengono sostituiti da 1 gruppi/);
+    expect(asked[0]).not.toMatch(/Caio/);
+    expect(full.seen.at(-1)).toMatchObject({ method: 'PUT', url: '/api/work/groups', ticket: TICKET });
   }, 30_000);
 
   it('refuses a code of the wrong shape before anything is sent', async () => {

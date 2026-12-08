@@ -32,8 +32,13 @@ export interface ToolDef {
   input: z.ZodRawShape;
   /** One request, or several read together (each under its name in the answer). */
   to: (args: Record<string, unknown>) => CoreRequest | Record<string, CoreRequest>;
-  /** For a `confirmed` tool: what the user is asked, from the arguments that passed their patterns. */
-  question?: (args: Record<string, unknown>) => string;
+  /**
+   * For a `confirmed` tool: what the user is asked, from the arguments that passed their patterns and, when `look`
+   * names it, the row as the app stores it.
+   */
+  question?: (args: Record<string, unknown>, stored?: unknown) => string;
+  /** The row to read before asking, so the question can say what it is. */
+  look?: (args: Record<string, unknown>) => CoreRequest | null;
 }
 
 // --- Patterns: what a code or an id looks like (lexcraft-core `src/work/validation.ts`) ---------------------------
@@ -81,14 +86,20 @@ export const RULE_FIELDS = ['code', 'description', 'reference', 'direction', 'qu
 
 // --- The questions of the confirmed writes ------------------------------------------------------------------------
 
-/** The names of the fields a rule's write changes, those the app knows only: nothing else reaches the dialog. */
-function changedFields(args: Record<string, unknown>): string {
-  const names = Object.keys(fieldsOf(args)).filter((name) => RULE_FIELDS.includes(name));
+/** The names of the fields a write changes, those the app knows only: nothing else reaches the dialog. */
+function namesOf(args: Record<string, unknown>, known: string[]): string {
+  const names = Object.keys(fieldsOf(args)).filter((name) => known.includes(name));
   return names.length ? names.join(', ') : 'nessun campo';
 }
+const changedFields = (args: Record<string, unknown>) => namesOf(args, RULE_FIELDS);
 const TERMS = 'Cambia le scadenze calcolate con questa regola in tutte le pratiche a cui si applica.';
+/** The rule's code, from the arguments or (a new rule) from its fields, only when it has the shape of one: else none. */
+function ruleCode(args: Record<string, unknown>): string | null {
+  const code = args.regola ?? fieldsOf(args).code;
+  return typeof code === 'string' && RULE.test(code) ? code : null;
+}
 const ruleQuestion = (what: string) => (args: Record<string, unknown>) =>
-  `MODIFICA DI UNA REGOLA DEI TERMINI — ${what} la regola ${String(args.regola ?? fieldsOf(args).code ?? '')}. Campi: ${changedFields(args)}. ${TERMS}`;
+  `MODIFICA DI UNA REGOLA DEI TERMINI — ${what} la regola ${ruleCode(args) ?? '(senza codice)'}. Campi: ${changedFields(args)}. ${TERMS}`;
 
 // --- The impegni, in the app's own words (the vocabulary of lexcraft-mcp #4) --------------------------------------
 
@@ -146,27 +157,64 @@ function newImpegno(args: Record<string, unknown>): Record<string, unknown> {
 // --- The trash ----------------------------------------------------------------------------------------------------
 
 /** What `work_cestina` and `work_ripristina` take: the kind, its pattern, its route and its label. */
-export const TRASH: Record<string, { pattern: RegExp; route: string; label: string; restore: boolean; versioned: boolean }> = {
-  pratica: { pattern: PRACTICE, route: '/practices', label: 'la pratica', restore: true, versioned: true },
-  procedimento: { pattern: PROCEEDING, route: '/proceedings', label: 'il procedimento', restore: true, versioned: true },
-  evento: { pattern: EVENT, route: '/events', label: 'l’evento', restore: true, versioned: true },
-  impegno: { pattern: UUID, route: '/impegni', label: 'l’impegno', restore: false, versioned: false },
-  soggetto: { pattern: UUID, route: '/subjects', label: 'il soggetto della rubrica', restore: true, versioned: true },
-  parte: { pattern: UUID, route: '/parties', label: 'la parte della pratica', restore: false, versioned: true },
-  voce: { pattern: UUID, route: '/entries', label: 'la voce di tempo o di spesa', restore: true, versioned: true },
-  documento_compenso: { pattern: UUID, route: '/fee-documents', label: 'il documento di compenso', restore: true, versioned: true },
-  incasso: { pattern: UUID, route: '/collections', label: 'l’incasso', restore: true, versioned: true },
-  membro: { pattern: UUID, route: '/members', label: 'il membro dello studio', restore: false, versioned: true },
-  regola: { pattern: RULE, route: '/rules', label: 'la regola dei termini', restore: true, versioned: true },
+/** `readable`: the app answers a `GET` of the one row, which the question then describes. */
+export const TRASH: Record<string, { pattern: RegExp; route: string; label: string; restore: boolean; versioned: boolean; readable: boolean }> = {
+  pratica: { pattern: PRACTICE, route: '/practices', label: 'la pratica', restore: true, versioned: true, readable: true },
+  procedimento: { pattern: PROCEEDING, route: '/proceedings', label: 'il procedimento', restore: true, versioned: true, readable: true },
+  evento: { pattern: EVENT, route: '/events', label: 'l’evento', restore: true, versioned: true, readable: true },
+  impegno: { pattern: UUID, route: '/impegni', label: 'l’impegno', restore: false, versioned: false, readable: true },
+  soggetto: { pattern: UUID, route: '/subjects', label: 'il soggetto della rubrica', restore: true, versioned: true, readable: true },
+  parte: { pattern: UUID, route: '/parties', label: 'la parte della pratica', restore: false, versioned: true, readable: false },
+  voce: { pattern: UUID, route: '/entries', label: 'la voce di tempo o di spesa', restore: true, versioned: true, readable: false },
+  documento_compenso: { pattern: UUID, route: '/fee-documents', label: 'il documento di compenso', restore: true, versioned: true, readable: true },
+  incasso: { pattern: UUID, route: '/collections', label: 'l’incasso', restore: true, versioned: true, readable: false },
+  membro: { pattern: UUID, route: '/members', label: 'il membro dello studio', restore: false, versioned: true, readable: false },
+  regola: { pattern: RULE, route: '/rules', label: 'la regola dei termini', restore: true, versioned: true, readable: true },
 };
 const TRASH_KINDS = Object.keys(TRASH) as [string, ...string[]];
 
 export const TRASH_DAYS = 30;
 
-function trashQuestion(args: Record<string, unknown>): string {
+/**
+ * What the dialog may say of a stored row: the values of these fields only, and only when they have the shape of
+ * something the app makes (a code, a state's word, a day, a number), never free text; and how many there are of these
+ * lists. Read from the app just before asking (the attack review of 8 December: the user must recognise what goes).
+ */
+const FACT_FIELDS: Record<string, string> = {
+  code: 'codice', number: 'numero', kind: 'tipo', type: 'tipo', status: 'stato', state: 'stato', role: 'ruolo', side: 'lato',
+  date: 'data', effectiveDate: 'data', plannedDate: 'data prevista', dueDate: 'scadenza', issuedOn: 'emesso il',
+  minutes: 'minuti', amountCents: 'importo in centesimi', createdAt: 'creato il',
+};
+const FACT_LISTS: Record<string, string> = { proceedings: 'procedimenti', events: 'eventi', roles: 'ruoli nelle pratiche', entries: 'voci', parties: 'parti' };
+const WORD = /^[a-z][a-z_]{0,29}$/;
+const CODE = /^[A-Z0-9][A-Z0-9-]{0,39}$/;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
+
+export function storedFacts(stored: unknown): string[] {
+  const row = (stored && typeof stored === 'object' ? ((stored as { task?: unknown; event?: unknown }).event ?? stored) : {}) as Record<string, unknown>;
+  const facts: string[] = [];
+  for (const [field, label] of Object.entries(FACT_FIELDS)) {
+    const value = row[field];
+    if (typeof value === 'number' && Number.isFinite(value)) facts.push(`${label} ${value}`);
+    else if (typeof value === 'string' && (CODE.test(value) || WORD.test(value))) facts.push(`${label} ${value}`);
+    else if (typeof value === 'string' && ISO_DAY.test(value)) facts.push(`${label} ${value.slice(0, 10)}`);
+  }
+  for (const [field, label] of Object.entries(FACT_LISTS)) {
+    const value = row[field];
+    if (Array.isArray(value)) facts.push(`${value.length} ${label}`);
+  }
+  return [...new Set(facts)];
+}
+
+function trashQuestion(args: Record<string, unknown>, stored?: unknown): string {
   const kind = TRASH[String(args.cosa)];
+  const facts = stored === undefined ? [] : storedFacts(stored);
+  const what = facts.length ? ` (${facts.join(', ')})` : '';
+  const back = kind.restore
+    ? `da cui si ripristina per ${TRASH_DAYS} giorni, anche da qui`
+    : 'da cui si ripristina solo dall’app LexCraft';
   const extra = args.cosa === 'regola' ? ` ${TERMS}` : '';
-  return `ELIMINAZIONE — ${kind.label} ${String(args.codice)} va nel cestino di LexCraft, da cui si ripristina per ${TRASH_DAYS} giorni.${extra}`;
+  return `ELIMINAZIONE — ${kind.label} ${String(args.codice)}${what} va nel cestino di LexCraft, ${back}.${extra}`;
 }
 
 // --- The table ----------------------------------------------------------------------------------------------------
@@ -348,10 +396,15 @@ export const TOOLS: ToolDef[] = [
     to: (a) => ({ method: 'PATCH', path: `/subjects/${enc(a.id)}`, body: withVersion(a) }),
   },
   {
-    name: 'work_unisci_soggetti', title: 'Unisci due soggetti', kind: 'write',
-    description: 'Unisce un soggetto doppione in un altro: le sue parti passano all’altro.',
+    name: 'work_unisci_soggetti', title: 'Unisci due soggetti', kind: 'confirmed',
+    description: 'Unisce un soggetto doppione in un altro: le sue parti passano all’altro, quelle doppie vanno nel cestino. Chiede conferma all’utente.',
     input: { id: id('del soggetto da unire'), in: id('del soggetto che resta'), versione: version, versione_in: version },
     to: (a) => ({ method: 'POST', path: `/subjects/${enc(a.id)}/merge`, body: { into: a.in, version: a.versione, intoVersion: a.versione_in } }),
+    look: (a) => get(`/subjects/${enc(a.id)}`),
+    question: (a, stored) => {
+      const facts = stored === undefined ? [] : storedFacts(stored);
+      return `UNIONE DI DUE SOGGETTI — il soggetto ${String(a.id)}${facts.length ? ` (${facts.join(', ')})` : ''} viene unito in ${String(a.in)}: le sue parti passano all’altro e quelle doppie vanno nel cestino.`;
+    },
   },
   {
     name: 'work_aggiungi_parte', title: 'Aggiungi una parte', kind: 'write',
@@ -397,22 +450,25 @@ export const TOOLS: ToolDef[] = [
     to: (a) => ({ method: 'POST', path: '/members', body: fieldsOf(a) }),
   },
   {
-    name: 'work_modifica_membro', title: 'Modifica un membro', kind: 'write',
-    description: 'Cambia i campi indicati di un membro.',
+    name: 'work_modifica_membro', title: 'Modifica un membro', kind: 'confirmed',
+    description: 'Cambia i campi indicati di un membro (ruolo, stato…). Chiede conferma all’utente.',
     input: { id: id('del membro'), versione: version, dati: dati(MEMBER_FIELDS) },
     to: (a) => ({ method: 'PATCH', path: `/members/${enc(a.id)}`, body: withVersion(a) }),
+    question: (a) => `MODIFICA DI UN MEMBRO DELLO STUDIO — il membro ${String(a.id)}. Campi: ${namesOf(a, MEMBER_FIELDS)}.`,
   },
   {
-    name: 'work_imposta_gruppi', title: 'Imposta i gruppi', kind: 'write',
-    description: 'Tutti i gruppi dello studio: uno senza id è nuovo, uno lasciato fuori va nel cestino.',
+    name: 'work_imposta_gruppi', title: 'Imposta i gruppi', kind: 'confirmed',
+    description: 'Tutti i gruppi dello studio: uno senza id è nuovo, uno lasciato fuori va nel cestino. Cambia chi vede cosa: chiede conferma all’utente.',
     input: { gruppi: z.array(z.object({ id: id('del gruppo').optional(), name: z.string().min(1).max(200), members: z.array(id('di un membro')), version: z.number().int().optional() })).max(200) },
     to: (a) => ({ method: 'PUT', path: '/groups', body: { groups: a.gruppi } }),
+    question: (a) => `MODIFICA DEI GRUPPI DELLO STUDIO — i gruppi vengono sostituiti da ${Array.isArray(a.gruppi) ? a.gruppi.length : 0} gruppi; quelli lasciati fuori vanno nel cestino. Cambia chi vede quali pratiche.`,
   },
   {
-    name: 'work_imposta_modelli_impegni', title: 'Imposta i modelli di impegni', kind: 'write',
-    description: 'Tutti i modelli: per un tipo di evento o per una regola, un titolo, i giorni prima e i sottocompiti.',
+    name: 'work_imposta_modelli_impegni', title: 'Imposta i modelli di impegni', kind: 'confirmed',
+    description: 'Tutti i modelli: per un tipo di evento o per una regola, un titolo, i giorni prima e i sottocompiti; quelli lasciati fuori vanno nel cestino. Chiede conferma all’utente.',
     input: { modelli: z.array(z.record(z.string(), z.unknown())).max(500) },
     to: (a) => ({ method: 'PUT', path: '/task-templates', body: { templates: a.modelli } }),
+    question: (a) => `MODIFICA DEI MODELLI DI IMPEGNI — i modelli vengono sostituiti da ${Array.isArray(a.modelli) ? a.modelli.length : 0} modelli; quelli lasciati fuori vanno nel cestino.`,
   },
   {
     name: 'work_imposta_festivi', title: 'Imposta i giorni festivi', kind: 'confirmed',
@@ -565,6 +621,7 @@ export const TOOLS: ToolDef[] = [
     input: { cosa: z.enum(TRASH_KINDS), codice: z.string().min(1).max(64).describe('Il codice (P-001, P-001-A, E-0001, regola) o l’id'), versione: version.optional().describe('La versione letta (non per un impegno)') },
     to: (a) => ({ method: 'DELETE', path: `${TRASH[String(a.cosa)].route}/${enc(a.codice)}`, query: TRASH[String(a.cosa)].versioned ? { version: a.versione as number } : undefined }),
     question: trashQuestion,
+    look: (a) => (TRASH[String(a.cosa)]?.readable ? get(`${TRASH[String(a.cosa)].route}/${enc(a.codice)}`) : null),
   },
   {
     name: 'work_ripristina', title: 'Ripristina dal cestino', kind: 'write',
@@ -575,8 +632,9 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
-/** A tool's arguments that must have a shape before anything is sent: the trash's code by its kind. */
+/** A tool's arguments that must have a shape before anything is sent: the trash's code by its kind, a new rule's code. */
 export function checkArguments(tool: ToolDef, args: Record<string, unknown>): string | null {
+  if (tool.name === 'work_crea_regola' && !ruleCode(args)) return 'Il codice della regola (dati.code) va scritto con lettere maiuscole, cifre e trattini.';
   if (tool.name === 'work_cestina' || tool.name === 'work_ripristina') {
     const kind = TRASH[String(args.cosa)];
     if (!kind) return 'Tipo non previsto.';

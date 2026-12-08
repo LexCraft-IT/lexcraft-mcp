@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 
 /**
@@ -11,6 +12,16 @@ import http from 'node:http';
 export class AppClosed extends Error {
   constructor() {
     super('app_closed');
+  }
+}
+
+/**
+ * What answered on the app's address did not prove it is LexCraft (another program, or on Windows another user of the
+ * computer, holding the pipe's name): nothing was sent to it.
+ */
+export class NotLexCraft extends Error {
+  constructor() {
+    super('not_lexcraft');
   }
 }
 
@@ -45,9 +56,58 @@ export function queryString(query: CoreCall['query']): string {
   return text ? `?${text}` : '';
 }
 
+interface Raw {
+  status: number;
+  body: unknown;
+}
+
+function send(address: string, method: string, path: string, headers: Record<string, string>, payload: string | undefined, timeoutMs: number): Promise<Raw> {
+  return new Promise((resolve, reject) => {
+    const request = http.request({ socketPath: address, method, path, headers, agent: false, timeout: timeoutMs }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let body: unknown = null;
+        if (text && (response.headers['content-type'] ?? '').includes('application/json')) {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = null;
+          }
+        }
+        resolve({ status: response.statusCode ?? 0, body });
+      });
+      response.on('error', () => reject(new AppClosed()));
+    });
+    request.on('timeout', () => request.destroy(new Error('timeout')));
+    request.on('error', (error: NodeJS.ErrnoException) => reject(error.code && CLOSED.has(error.code) ? new AppClosed() : error));
+    if (payload !== undefined) request.write(payload);
+    request.end();
+  });
+}
+
+/**
+ * Before the token goes anywhere, whoever answers on the address proves it holds the token's hash (lexcraft-core's
+ * `serverProof`, the attack review of 8 December): a nonce out, `HMAC-SHA256(SHA-256(token), "lexcraft-mcp-server:" +
+ * nonce)` back. The hint names the connection and tells nothing of the token.
+ */
+async function proveServer(address: string, tokenHash: string, timeoutMs: number): Promise<void> {
+  const nonce = randomBytes(32).toString('base64url');
+  const hint = createHash('sha256').update(`lexcraft-mcp-hint:${tokenHash}`).digest('hex');
+  const answer = await send(address, 'GET', `/__lexcraft/mcp/hello?hint=${hint}&nonce=${nonce}`, { accept: 'application/json' }, undefined, timeoutMs);
+  const proof = (answer.body as { proof?: unknown } | null)?.proof;
+  const expected = createHmac('sha256', tokenHash).update(`lexcraft-mcp-server:${nonce}`).digest();
+  const given = typeof proof === 'string' && /^[0-9a-f]{64}$/.test(proof) ? Buffer.from(proof, 'hex') : Buffer.alloc(0);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new NotLexCraft();
+}
+
 export function socketCore(address: string, token: string, timeoutMs = CORE_TIMEOUT_MS): Core {
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   return {
-    call(method, path, options = {}) {
+    async call(method, path, options = {}) {
+      // Every request: the pipe's name may change hands between two (the app closed meanwhile).
+      await proveServer(address, tokenHash, timeoutMs);
       const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
       const headers: Record<string, string> = { authorization: `Bearer ${token}`, accept: 'application/json' };
       if (payload !== undefined) {
@@ -56,32 +116,7 @@ export function socketCore(address: string, token: string, timeoutMs = CORE_TIME
       }
       if (options.tool) headers['x-lexcraft-tool'] = options.tool;
       if (options.ticket) headers['x-lexcraft-confirmation'] = options.ticket;
-      return new Promise((resolve, reject) => {
-        const request = http.request(
-          { socketPath: address, method, path: `${path}${queryString(options.query)}`, headers, agent: false, timeout: timeoutMs },
-          (response) => {
-            const chunks: Buffer[] = [];
-            response.on('data', (chunk: Buffer) => chunks.push(chunk));
-            response.on('end', () => {
-              const text = Buffer.concat(chunks).toString('utf8');
-              let body: unknown = null;
-              if (text && (response.headers['content-type'] ?? '').includes('application/json')) {
-                try {
-                  body = JSON.parse(text);
-                } catch {
-                  body = null;
-                }
-              }
-              resolve({ status: response.statusCode ?? 0, body });
-            });
-            response.on('error', () => reject(new AppClosed()));
-          },
-        );
-        request.on('timeout', () => request.destroy(new Error('timeout')));
-        request.on('error', (error: NodeJS.ErrnoException) => reject(error.code && CLOSED.has(error.code) ? new AppClosed() : error));
-        if (payload !== undefined) request.write(payload);
-        request.end();
-      });
+      return send(address, method, `${path}${queryString(options.query)}`, headers, payload, timeoutMs);
     },
   };
 }
