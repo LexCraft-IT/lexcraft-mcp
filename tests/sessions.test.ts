@@ -174,7 +174,9 @@ describe('sessions', () => {
       token = 'refreshed';
       await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} });
       expect(env.stub.exchanges.map((e) => e.subject)).toEqual(['refreshed']);
-      expect(lines.join('\n')).toContain('user=user-1 client=client-1 tool=omnilex_elenca_dossier outcome=ok');
+      expect(lines.join('\n')).toContain('[mcp] tool=omnilex_elenca_dossier outcome=ok');
+      // Nobody is named in the line (G-678 §6 #17).
+      expect(lines.join('\n')).not.toMatch(/user-1|client-1|user=|client=/);
       await client.close();
     });
   });

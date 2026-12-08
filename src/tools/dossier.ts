@@ -402,7 +402,8 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
           'Controllalo con omnilex_leggi_dossier; non crearlo di nuovo.';
         const reasonOf = (error: unknown): string => {
           if (error instanceof ToolError) return error.message;
-          console.error('[mcp] omnilex_crea_dossier step failed:', error instanceof Error ? error.message : 'unknown error');
+          // Its kind, never its message: it may quote what was asked (G-678 §6 #17).
+          console.error(`[mcp] omnilex_crea_dossier step failed: ${error instanceof Error ? error.name : 'unknown error'}`);
           return 'LexCraft ha avuto un problema in un passo: la pratica è creata, controlla cosa contiene.';
         };
         /**
