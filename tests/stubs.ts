@@ -2,7 +2,7 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp } from '../src/server.js';
-import { SessionStore } from '../src/sessions.js';
+import { SessionStore } from '../src/legacy/sessions.js';
 import type { McpConfig } from '../src/config.js';
 
 export const RESOURCE = 'http://localhost:3002/mcp';
@@ -15,12 +15,14 @@ export interface StubToken {
   scope?: string;
   sub?: string;
   grant?: string;
+  /** The connected application the token was issued to (`client_id`); `client-1` when not said. */
+  client?: string;
 }
 
 export interface Stub {
   tokens: Record<string, StubToken>;
   /** Every request the stub API received: method, path, the bearer it carried, the body. */
-  apiCalls: { method: string; path: string; bearer: string | undefined; body: unknown }[];
+  apiCalls: { method: string; path: string; bearer: string | undefined; body: unknown; query?: Record<string, unknown> }[];
   exchanges: { subject: string; scope: string; audience: string }[];
   /** Override an API answer: return [status, body] or undefined for the default. */
   /** 'drop' closes the connection without an answer (a network failure). */
@@ -43,7 +45,7 @@ export interface Stub {
   }[];
   introspectionDown?: boolean;
   /** What GET /api/features answers (public, asked at each session's start; not recorded in apiCalls). */
-  features?: { assistantPassages?: boolean; assistantGlosses?: boolean; lingoCourses?: boolean; articleParts?: boolean } | 'down';
+  features?: { assistantPassages?: boolean; assistantGlosses?: boolean; lingoCourses?: boolean; articleParts?: boolean; lingoTraces?: boolean } | 'down';
   /** The user's study cards, as GET /api/lingo/cards answers them. */
   cards: {
     id: string;
@@ -57,9 +59,35 @@ export interface Stub {
   }[];
   /** Percorsi (S1's routes): the user's courses as `GET /lingo/corsi/:id/struttura` answers them. */
   courses: StubCourse[];
+  /** The bank of exam traces, as `GET /lingo/simulazioni/tracce` answers it (invented traces only). */
+  traces: StubTrace[];
   /** Whether the user accepted the declaration `MATERIALE_STUDIO`: until then creating a course is a 409. */
   declarationAccepted: boolean;
 }
+
+export interface StubTraceOrigin {
+  etichetta: string;
+  sessione: number | null;
+  daAttualizzare: boolean;
+}
+
+export interface StubTrace {
+  id: string;
+  materia: 'DIRITTO_CIVILE' | 'DIRITTO_PENALE' | 'DIRITTO_AMMINISTRATIVO';
+  tipoProva: 'PARERE_MOTIVATO' | 'ATTO_GIUDIZIARIO';
+  sottoTipoAtto: string;
+  titolo: string;
+  fonteTraccia: string;
+  difficolta: number;
+  origine: StubTraceOrigin;
+  testoTraccia: string;
+  /** An inactive trace answers 404 everywhere, as an unknown one. */
+  attiva?: boolean;
+  chiave?: { norme: string[]; questioniForma: string[]; questioniSostanza: string[] };
+}
+
+/** What the core's detail route adds to a trace: the real test's conditions (an invented set here). */
+export const STUB_CONDIZIONI = { sessione: 2026, durataOre: 7, testiAmmessi: 'Codici senza commento (testo di prova).', fonte: 'Fonte di prova, art. 1' };
 
 export interface StubCourse {
   id: string;
@@ -85,7 +113,7 @@ export interface StubCourse {
 }
 
 export async function startStubs() {
-  const stub: Stub = { tokens: {}, apiCalls: [], exchanges: [], dossiers: [], cards: [], courses: [], declarationAccepted: true };
+  const stub: Stub = { tokens: {}, apiCalls: [], exchanges: [], dossiers: [], cards: [], courses: [], traces: [], declarationAccepted: true };
   const as = express();
   as.use(express.urlencoded({ extended: false }));
   as.use(express.json());
@@ -97,7 +125,7 @@ export async function startStubs() {
     if (!basicOk(req.headers.authorization)) return void res.status(401).json({ error: 'invalid_client' });
     const token = stub.tokens[req.body.token];
     if (!token?.active) return void res.json({ active: false });
-    res.json({ active: true, aud: token.aud ?? RESOURCE, scope: token.scope ?? 'dossier:read dossier:write', sub: token.sub ?? 'user-1', client_id: 'client-1', grant: token.grant ?? 'grant-1' });
+    res.json({ active: true, aud: token.aud ?? RESOURCE, scope: token.scope ?? 'dossier:read dossier:write', sub: token.sub ?? 'user-1', client_id: token.client ?? 'client-1', grant: token.grant ?? 'grant-1' });
   });
   as.post('/oauth/token', (req, res) => {
     if (!basicOk(req.headers.authorization)) return void res.status(401).json({ error: 'invalid_client' });
@@ -112,7 +140,7 @@ export async function startStubs() {
   });
   as.all(/^\/api\/.*/, async (req, res) => {
     const path = req.path.slice(4);
-    stub.apiCalls.push({ method: req.method, path, bearer: req.headers.authorization?.slice(7), body: req.body });
+    stub.apiCalls.push({ method: req.method, path, bearer: req.headers.authorization?.slice(7), body: req.body, query: { ...req.query } });
     const override = await stub.apiOverride?.(req.method, path, req.body);
     if (override === 'drop') return void req.socket.destroy();
     if (override) return void res.status(override[0]).json(override[1]);
@@ -150,6 +178,32 @@ export async function startStubs() {
     if (req.method === 'GET' && card) {
       const found = stub.cards.find((c) => c.id === card[1]);
       return void (found ? res.json(found) : res.status(404).json({ detail: 'Scheda non trovata.' }));
+    }
+    // The exam traces, as apps/server's routes/lingoSimulazioni.ts answers (a trace that is off or unknown: 404).
+    if (req.method === 'GET' && path === '/lingo/simulazioni/tracce') {
+      const q = req.query as Record<string, string | undefined>;
+      const limit = Number(q.limit ?? 50);
+      const offset = Number(q.offset ?? 0);
+      const rows = stub.traces.filter(
+        (t) => t.attiva !== false && (!q.materia || t.materia === q.materia) && (!q.tipoProva || t.tipoProva === q.tipoProva) && (!q.sottoTipoAtto || t.sottoTipoAtto === q.sottoTipoAtto),
+      );
+      const items = rows.slice(offset, offset + limit).map(({ testoTraccia: _t, attiva: _a, chiave: _c, ...item }) => item);
+      return void res.json({ items, total: rows.length, limit, offset });
+    }
+    const trace = path.match(/^\/lingo\/simulazioni\/tracce\/([^/]+)(\/correzione)?$/);
+    if (req.method === 'GET' && trace) {
+      const found = stub.traces.find((t) => t.id === trace[1] && t.attiva !== false);
+      if (!found) return void res.status(404).json({ detail: 'Not found' });
+      const { testoTraccia, attiva: _a, chiave, ...item } = found;
+      if (trace[2]) {
+        return void res.json({
+          guida: { versione: 1, testo: 'Testo di prova della guida: correggi con rigore.' },
+          traccia: { id: found.id, titolo: found.titolo, materia: found.materia, tipoProva: found.tipoProva, sottoTipoAtto: found.sottoTipoAtto, testo: testoTraccia },
+          origine: found.origine,
+          chiave: chiave ?? { norme: [], questioniForma: [], questioniSostanza: [] },
+        });
+      }
+      return void res.json({ ...item, testoTraccia, condizioni: STUB_CONDIZIONI });
     }
     // Percorsi, as S1 answers (apps/server routes/lingoCorsi.ts): every course the caller's, anything else 404.
     if (req.method === 'GET' && path === '/lingo/corsi') {
@@ -255,9 +309,11 @@ export async function startStubs() {
     confirmationTimeoutMs: 1500,
   };
   const store = new SessionStore();
+  // The suites send hundreds of requests from one address, and confirm dozens of deletions through one connection
+  // in seconds: well above the ceilings. The features are asked every time: a test changes them between two requests.
+  const app = createApp(config, { store, requestsPerMinute: 100_000, featuresFreshMs: 0, featuresStaleMs: 0, confirmationsPerGrant: 100_000 });
   const mcpServer: Server = await new Promise((resolve) => {
-    // The suites send hundreds of requests from one address: well above the per-address ceiling.
-    const s = createApp(config, { store, requestsPerMinute: 100_000 }).listen(0, '127.0.0.1', () => resolve(s));
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   const mcpUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
   return {
@@ -265,13 +321,23 @@ export async function startStubs() {
     config,
     mcpUrl,
     store,
+    app,
     close: async () => {
-      await store.closeAll();
+      await app.closeLegs();
       await new Promise((r) => mcpServer.close(r));
       await new Promise((r) => asServer.close(r));
     },
   };
 }
+
+/**
+ * Which revision the suite's SDK clients speak in this run. The tool tests run twice (`vitest.config.mts`): as a
+ * 2025 client, over a session, and with `MCP_TEST_ERA=modern` as a client pinned to MCP 2026-07-28, served request
+ * by request. A tool must answer the same on both legs.
+ */
+export const MODERN = process.env.MCP_TEST_ERA === 'modern';
+export const eraOptions = (): { versionNegotiation?: { mode: { pin: '2026-07-28' } } } =>
+  MODERN ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : {};
 
 /** The JSON-RPC message of a response, whether the server answered JSON or an SSE stream. */
 export async function rpcBody(response: Response): Promise<Record<string, unknown>> {

@@ -1,6 +1,6 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { Caller } from './auth.js';
+import type { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import type { McpServer } from '@modelcontextprotocol/server';
+import type { Caller } from '../auth.js';
 
 /** A session nobody used for this long is closed (spec §4.5). */
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
@@ -15,7 +15,7 @@ export interface Session {
   id: string;
   userId: string;
   grantId: string;
-  transport: StreamableHTTPServerTransport;
+  transport: NodeStreamableHTTPServerTransport;
   server: McpServer;
   lastSeen: number;
 }

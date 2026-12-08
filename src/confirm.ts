@@ -1,15 +1,6 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ElicitResultSchema, ErrorCode, McpError, type RequestId } from '@modelcontextprotocol/sdk/types.js';
-
 /** How long the user has to answer the dialog (spec §3: the SDK's own 60 seconds is too short). */
 export const CONFIRMATION_TIMEOUT_MS = 5 * 60 * 1000;
 export const TRASH_DAYS = 30;
-
-/**
- * What came of the question: only 'confirmed' deletes anything. 'unticked' is an Accept
- * with the box left empty: nothing goes, but the user is told to tick it, not that they declined.
- */
-export type Confirmation = 'confirmed' | 'unticked' | 'declined' | 'timeout' | 'failed' | 'unsupported';
 
 const MAX_LINES = 20;
 const MAX_LINE = 120;
@@ -93,53 +84,4 @@ export function cardDeletionMessage(lines: string[]): string {
     ...shown,
     `Resteranno ripristinabili per ${TRASH_DAYS} giorni dal cestino di LexCraft.`,
   ].join('\n');
-}
-
-/**
- * Whether the client can show a form to the user. The SDK turns a bare
- * `elicitation: {}` (the 2025-06-18 way of saying "forms") into `{ form: {} }`
- * at initialize; a client that can only open links (`{ url: {} }`) cannot.
- */
-export function canAsk(server: McpServer): boolean {
-  const elicitation = server.server.getClientCapabilities()?.elicitation as { form?: unknown } | undefined;
-  return elicitation?.form !== undefined;
-}
-
-/**
- * Asks the user, through the client, to confirm (a form elicitation, spec §4.1).
- * The question travels on the tool call's own stream (`relatedRequestId`).
- * Only an explicit Accept with the box ticked confirms; an Accept with the box
- * empty is 'unticked'; Decline and Cancel are 'declined'; a timeout is 'timeout';
- * any other failure 'failed'. A client that did not declare elicitation is
- * 'unsupported' — never a fallback.
- */
-export async function confirmWithUser(
-  server: McpServer,
-  message: string,
-  options: { relatedRequestId: RequestId; timeoutMs: number; /** The tool call's own: a cancelled call closes its question. */ signal?: AbortSignal },
-): Promise<Confirmation> {
-  if (!canAsk(server)) return 'unsupported';
-  try {
-    const result = await server.server.request(
-      {
-        method: 'elicitation/create',
-        params: {
-          mode: 'form',
-          message,
-          requestedSchema: {
-            type: 'object',
-            properties: { conferma: { type: 'boolean', title: CONFIRM_LABEL, default: false } },
-            required: ['conferma'],
-          },
-        },
-      },
-      ElicitResultSchema,
-      { relatedRequestId: options.relatedRequestId, timeout: options.timeoutMs, signal: options.signal },
-    );
-    if (result.action !== 'accept') return 'declined';
-    return result.content?.conferma === true ? 'confirmed' : 'unticked';
-  } catch (error) {
-    // Nothing was confirmed either way; the user is told which.
-    return error instanceof McpError && error.code === ErrorCode.RequestTimeout ? 'timeout' : 'failed';
-  }
 }

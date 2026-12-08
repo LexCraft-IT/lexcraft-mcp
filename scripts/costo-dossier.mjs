@@ -24,8 +24,7 @@
  * The stub answers each reference by a fixed rule (an article is added, a whole act is ambiguous,
  * the Charter is not recognised): it measures the cost of the calls, not what the sources answer.
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { pathToFileURL } from 'node:url';
 import { startStubs } from '../tests/stubs.ts';
 
