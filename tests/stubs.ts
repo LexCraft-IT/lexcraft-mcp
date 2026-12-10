@@ -223,7 +223,7 @@ export async function startStubs() {
     if (req.method === 'POST' && path === '/lingo/corsi') {
       if (!stub.declarationAccepted) {
         return void res.status(409).json({
-          detail: 'Prima di creare un percorso devi accettare la dichiarazione sul materiale di studio, in VisuaLex › Percorsi.',
+          detail: 'Prima di creare un percorso devi accettare la dichiarazione sul materiale di studio, in LexCraft › Learn › Percorsi.',
           richiedeTesto: { id: 't1', chiave: 'MATERIALE_STUDIO', versione: 1 },
           link: '/learn/percorsi',
         });
