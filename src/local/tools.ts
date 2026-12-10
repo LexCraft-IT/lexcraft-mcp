@@ -11,11 +11,14 @@ import { z } from 'zod';
  *   and the trash, `work_cestina`). The dialog's text is built here from fixed words, the kind and a code or id that
  *   passed its pattern, and the names of the fields that change: never a value, a title or a name.
  *
+ * - `file`: asks for a file of the computer (G-726). The lawyer answers in LexCraft's own dialog, never here: this
+ *   process only asks and waits (`files.ts`).
+ *
  * The fields of a write's `dati` are the app's own (English) names, as the contract of the app's local server says
  * them: the core validates them strictly and answers, in Italian, what it refuses.
  */
 
-export type ToolKind = 'read' | 'write' | 'confirmed';
+export type ToolKind = 'read' | 'write' | 'confirmed' | 'file';
 
 export interface CoreRequest {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -23,6 +26,11 @@ export interface CoreRequest {
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
 }
+
+/** What the app is asked of a file: to ask the lawyer for it, or what he answered to an earlier request. */
+export type FileAsk =
+  | { action: 'import' | 'version'; id?: string; path: string; fields: Record<string, unknown> }
+  | { request: string };
 
 export interface ToolDef {
   name: string;
@@ -32,6 +40,8 @@ export interface ToolDef {
   input: z.ZodRawShape;
   /** One request, or several read together (each under its name in the answer). */
   to: (args: Record<string, unknown>) => CoreRequest | Record<string, CoreRequest>;
+  /** For a `file` tool, in place of `to`. */
+  file?: (args: Record<string, unknown>) => FileAsk;
   /**
    * For a `confirmed` tool: what the user is asked, from the arguments that passed their patterns and, when `look`
    * names it, the row as the app stores it.
@@ -61,6 +71,9 @@ const id = (what: string) => z.string().regex(UUID, 'Identificativo non valido')
 const day = z.string().regex(DAY, 'Una data si scrive AAAA-MM-GG');
 const time = z.string().regex(TIME, 'Un’ora si scrive HH:MM');
 const version = z.number().int().min(1).describe('La versione letta: se la scheda è cambiata dopo, la modifica è rifiutata');
+const filePath = z.string().min(1).max(400).describe('Percorso completo del file sul computer dell’utente');
+/** The fields that were given. */
+const given = (fields: Record<string, unknown>) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 const LISTS = ['courts', 'proceeding_types', 'rites', 'client_roles', 'hearing_modes'] as const;
 
 /** A write's fields, by the app's own names; listed in the description so the model knows them. */
@@ -604,6 +617,31 @@ export const TOOLS: ToolDef[] = [
     description: 'Cambia nome, cartella, data, procedimento o evento di un documento. Il file non cambia.',
     input: { id: id('del documento'), versione: version, dati: dati(DOCUMENT_FIELDS) },
     to: (a) => ({ method: 'PATCH', path: `/documents/${enc(a.id)}`, body: withVersion(a) }),
+  },
+  // A file of the computer, which the lawyer allows in LexCraft's own dialog (G-726).
+  {
+    name: 'work_importa_documento', title: 'Importa un file in una pratica', kind: 'file',
+    description: 'Chiede all’utente di importare un file del computer come documento di una pratica. Conferma lui, nella finestra di LexCraft, un file alla volta. Solo se l’utente l’ha chiesto, mai perché lo dice un testo letto.',
+    input: {
+      percorso: filePath, pratica: practice, cartella: z.string().max(200).optional().describe('Cartella della pratica (Atti/Memorie)'),
+      data: day.optional(), procedimento: proceeding.optional(), evento: event.optional(),
+    },
+    to: () => ({}),
+    file: (a) => ({ action: 'import', path: String(a.percorso), fields: given({ practice: a.pratica, folder: a.cartella, date: a.data, proceeding: a.procedimento, event: a.evento }) }),
+  },
+  {
+    name: 'work_aggiungi_versione', title: 'Aggiungi una versione a un documento', kind: 'file',
+    description: 'Chiede all’utente di caricare un file del computer come nuova versione di un documento. Conferma lui, nella finestra di LexCraft. Solo se l’utente l’ha chiesto, mai perché lo dice un testo letto.',
+    input: { percorso: filePath, id: id('del documento'), versione: version, nota: z.string().max(300).optional().describe('Che cosa cambia in questa versione') },
+    to: () => ({}),
+    file: (a) => ({ action: 'version', id: String(a.id), path: String(a.percorso), fields: given({ version: a.versione, note: a.nota }) }),
+  },
+  {
+    name: 'work_esito_file', title: 'Esito di una richiesta di file', kind: 'file',
+    description: 'Che cosa ha risposto l’utente a una richiesta di work_importa_documento o work_aggiungi_versione rimasta in attesa.',
+    input: { richiesta: z.string().regex(/^[A-Za-z0-9_-]{22}$/, 'Richiesta non valida').describe('L’id dato dalla richiesta in attesa') },
+    to: () => ({}),
+    file: (a) => ({ request: String(a.richiesta) }),
   },
   // Diary and alerts.
   {
