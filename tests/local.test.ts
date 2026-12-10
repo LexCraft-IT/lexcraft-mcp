@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { askFile } from '../src/local/files.js';
 import { eraOptions } from './stubs.js';
 
 /**
@@ -202,6 +203,44 @@ describe('the local MCP, over stdio', () => {
     expect(scan).toHaveLength(1);
     expect(scan[0].text).toContain('scansione');
   }, 30_000);
+
+  it('asks the app for a file and waits there for the lawyer, never asking him here', async () => {
+    const request = 'R'.repeat(22);
+    const id = '55555555-5555-4555-8555-555555555555';
+    const client = await connect(socket);
+    asked.length = 0;
+    full.answers.set('POST /__lexcraft/mcp/files', { status: 202, body: { request } });
+    full.answers.set(`GET /__lexcraft/mcp/files/${request}`, { status: 200, body: { state: 'imported', document: { id, name: 'atto.pdf' } } });
+    const done = await client.callTool({ name: 'work_importa_documento', arguments: { percorso: '/Users/rossi/Documents/atto.pdf', pratica: 'P-001', cartella: 'Atti' } });
+    expect(JSON.parse(text(done))).toEqual({ id, name: 'atto.pdf' });
+    expect(full.seen[0]).toMatchObject({ method: 'POST', url: '/__lexcraft/mcp/files', tool: 'work_importa_documento', body: { action: 'import', path: '/Users/rossi/Documents/atto.pdf', fields: { practice: 'P-001', folder: 'Atti' } } });
+    await client.callTool({ name: 'work_aggiungi_versione', arguments: { percorso: 'C:\\\\atto.pdf', id, versione: 3 } });
+    expect(full.seen[2].body).toEqual({ action: 'version', id, path: 'C:\\\\atto.pdf', fields: { version: 3 } });
+
+    full.answers.set(`GET /__lexcraft/mcp/files/${request}`, { status: 200, body: { state: 'not_imported' } });
+    const no = await client.callTool({ name: 'work_esito_file', arguments: { richiesta: request } });
+    expect([no.isError, text(no)]).toEqual([true, expect.stringContaining('non dice qui il motivo')]);
+    full.answers.set('POST /__lexcraft/mcp/files', { status: 400, body: { detail: 'Percorso non ammesso.', error: 'file_not_allowed' } });
+    const refused = await client.callTool({ name: 'work_importa_documento', arguments: { percorso: '/etc/passwd', pratica: 'P-001' } });
+    expect([refused.isError, text(refused)]).toEqual([true, 'Percorso non ammesso.']);
+    expect(asked).toEqual([]);
+
+    const reads = (await (await connect(readSocket)).listTools()).tools.map((t) => t.name);
+    for (const name of ['work_importa_documento', 'work_aggiungi_versione', 'work_esito_file']) expect(reads).not.toContain(name);
+  }, 30_000);
+
+  it('ends a long wait with the request\'s id, to ask again', async () => {
+    const calls: string[] = [];
+    const core = {
+      call: async (method: string, where: string) => {
+        calls.push(`${method} ${where}`);
+        return method === 'POST' ? { status: 202, body: { request: 'r1' } } : { status: 200, body: { state: 'waiting' } };
+      },
+    };
+    expect(await askFile(core, 'work_importa_documento', { action: 'import', path: '/a/b.pdf', fields: {} }, { waitMs: 50, pollMs: 20 })).toEqual({ kind: 'waiting', request: 'r1' });
+    expect(calls.filter((call) => call.startsWith('POST'))).toHaveLength(1);
+    expect(calls.length).toBeGreaterThan(2);
+  });
 
   it('asks before a document goes to the trash, by its facts and never by its name', async () => {
     const client = await connect(socket);
