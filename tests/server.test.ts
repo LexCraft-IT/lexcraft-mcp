@@ -231,7 +231,9 @@ describe('logs', () => {
     const client = await connect();
     await client.callTool({ name: 'omnilex_crea_dossier', arguments: { nome: 'Pratica riservata Rossi' } });
     const log = lines.join('\n');
-    expect(log).toContain('user=user-1 client=client-1 tool=omnilex_crea_dossier outcome=ok');
+    expect(log).toContain('[mcp] tool=omnilex_crea_dossier outcome=ok');
+    // Nobody is named in the line (G-678 §6 #17).
+    expect(log).not.toMatch(/user-1|client-1|user=|client=/);
     for (const secret of ['good', 'api-token-for', 'stub-mcp-secret', 'Pratica riservata']) expect(log).not.toContain(secret);
     await client.close();
   });

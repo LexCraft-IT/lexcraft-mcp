@@ -8,6 +8,7 @@ const BOTH_REVISIONS = [
   'tests/courses.test.ts',
   'tests/delete.test.ts',
   'tests/glosses.test.ts',
+  'tests/local.test.ts',
   'tests/pratica.test.ts',
   'tests/server.test.ts',
   'tests/sourcesGolden.test.ts',

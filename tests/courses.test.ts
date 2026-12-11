@@ -170,7 +170,7 @@ describe('lingolex_crea_percorso', () => {
       arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'd1' },
     });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('accettare la dichiarazione sul materiale di studio, in VisuaLex › Percorsi.');
+    expect(text(result)).toContain('accettare la dichiarazione sul materiale di studio, in LexCraft › Learn › Percorsi.');
     expect(text(result)).toMatch(/Riprova dopo che l’utente l’ha fatto\.$/);
     expect(env.stub.courses).toHaveLength(1);
     await client.close();
@@ -267,7 +267,7 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
     const quota = await client.callTool({ name: 'lingolex_crea_percorso', arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'd1' } });
     expect(text(quota)).toContain('limite giornaliero di percorsi creati');
     const dropped = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
-    expect(text(dropped)).toBe('VisuaLex non ha risposto e non so se è stato scritto: controlla con lingolex_percorsi prima di riprovare.');
+    expect(text(dropped)).toBe('LexCraft non ha risposto e non so se è stato scritto: controlla con lingolex_percorsi prima di riprovare.');
     await client.close();
   });
 
