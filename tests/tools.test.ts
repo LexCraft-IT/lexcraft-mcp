@@ -540,7 +540,7 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
     const description = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')?.description ?? '';
     expect(description).toContain('Garante privacy');
     expect(description).toContain('Consob');
-    expect(description).toContain('non conservabile');
+    expect(description).toContain('doc. web n. 1712680');
     expect(description).not.toContain('«doc. web n. …»');
   });
 
