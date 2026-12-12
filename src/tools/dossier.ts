@@ -187,6 +187,9 @@ const REASONS: Record<string, Reason> = {
   unavailable: 'non verificabile',
   // VisuaLex has no reader for that court: it cannot check the decision at a source.
   court_not_supported: 'non verificabile',
+  // A document of an authority read at its source and without a register number: the server keeps
+  // measures by their identity, and this one has none (core design 2026-12-12-authorities-soft-law §7).
+  not_storable: 'non verificabile',
   already_present: 'già presente',
 };
 /** One outcome of the norms or the decisions route. */
@@ -531,11 +534,12 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
   server.registerTool(
     'omnilex_aggiungi_sentenze_dossier',
     {
-      title: 'Aggiungi sentenze a una pratica',
+      title: 'Aggiungi sentenze e provvedimenti a una pratica',
       description:
         `Aggiunge a una pratica da 1 a ${MAX_DECISIONS} sentenze indicate a parole come le scrive un avvocato («Cass. civ., sez. un., n. 31310/2024», «Corte cost. n. 71/2020», «CGUE, C-634/21», «Cons. Stato, sez. VI, n. 2270/2019», «TAR Lazio, Roma, ord. n. 1234/2020»), una decisione per riferimento. ` +
         'Oggi legge la Corte di cassazione, la Corte costituzionale, la Corte di giustizia e il Tribunale dell’Unione europea (per numero di causa), il Consiglio di Stato, il C.G.A.R.S. e i TAR (senza «ord.» o «decr.» cerca una sentenza; un TAR va indicato con la regione o la sede; i pareri no); di un’altra corte risponde quale ha riconosciuto e non la aggiunge. ' +
-        'Ogni decisione è verificata sulla sua fonte prima di essere salvata: l’esito di ciascuna è aggiunta, già presente, non riconosciuta, corte non supportata, ambigua, inesistente o non verificabile. ' +
+        'Aggiunge allo stesso modo i provvedimenti di due autorità: il Garante privacy, con numero di registro e data o anno («Garante privacy, provv. 30 marzo 2023, n. 112», «Garante privacy, provv. n. 112/2023»), e la Consob, con tipo e numero («delibera Consob n. 23623», «Consob, comunicazione n. 13/25 del 4 luglio 2025», «Consob, richiamo di attenzione n. 14/25»). ' +
+        'Ogni decisione è verificata sulla sua fonte prima di essere salvata: l’esito di ciascuna è aggiunta, già presente, non riconosciuta, corte non supportata, ambigua, inesistente, non verificabile o, per un documento di un’autorità senza numero di registro (una FAQ, un avviso, «doc. web n. …»), non conservabile. ' +
         'Una decisione non aggiunta non va riportata in una nota come se fosse verificata. Non modifica né cancella nulla.',
       inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
