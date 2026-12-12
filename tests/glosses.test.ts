@@ -55,7 +55,8 @@ describe('the list', () => {
     const client = await connect();
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    expect(names.slice(-2)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce']);
+    // The Massimario's volumes come last, behind no switch.
+    expect(names.slice(-3)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce', 'omnilex_leggi_volumi_massimario']);
     expect(names).not.toContain('omnilex_evidenzia_passaggi_dossier');
     for (const tool of tools) expect(JSON.stringify(tool)).not.toMatch(/evidenzia|colore|giallo/);
     const read = tools.find((t) => t.name === 'omnilex_leggi_testo_voce')!;
@@ -77,7 +78,7 @@ describe('the list', () => {
       const client = await connect();
       const names = (await client.listTools()).tools.map((t) => t.name);
       // Quoting an entry verbatim is behind no switch (G-372).
-      expect(names[names.length - 1]).toBe('omnilex_leggi_testo_voce');
+      expect(names.slice(-2)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_leggi_volumi_massimario']);
       expect(names).not.toContain('omnilex_glossa_voce');
       await client.close();
     }

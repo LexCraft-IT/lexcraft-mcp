@@ -126,9 +126,11 @@ const call = async (client, name, args = {}) => {
 let client = await connect(tokens.access_token);
 const { tools } = await client.listTools();
 const destructive = tools.filter((t) => t.annotations?.destructiveHint !== false).map((t) => t.name).sort().join(', ');
-// Fifteen (the entry's text always), one more with the glosses on, four more with the courses (Percorsi) on.
+// Eighteen always (the entry's text and the practice's three: omnilex_leggi_pratica, omnilex_leggi_file_pratica,
+// omnilex_deposita_atto), one more with the glosses on, four more with the courses (Percorsi) on, three more with the
+// exam traces on.
 const has = (name) => tools.some((t) => t.name === name);
-const expected = 15 + (has('omnilex_glossa_voce') ? 1 : 0) + (has('lingolex_percorsi') ? 4 : 0);
+const expected = 18 + (has('omnilex_glossa_voce') ? 1 : 0) + (has('lingolex_percorsi') ? 4 : 0) + (has('lingolex_tracce') ? 3 : 0);
 check(`${expected} tools, only the three deletions destructive`, tools.length === expected && destructive === 'lingolex_elimina_card, omnilex_elimina_dossier, omnilex_elimina_voci_dossier', destructive);
 const name = `E2E MCP ${new Date().toISOString().slice(0, 19)}`;
 const created = await call(client, 'omnilex_crea_dossier', { nome: name });
