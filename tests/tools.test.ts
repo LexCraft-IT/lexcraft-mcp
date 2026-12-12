@@ -528,8 +528,8 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
     const results = [
       { reference: 'Garante privacy, provv. n. 112/2023', outcome: 'added', citation: 'Garante privacy, provv. 30 marzo 2023, n. 112 [doc. web n. 9870832]', itemId: 'p1' },
       { reference: 'delibera Consob n. 23623', outcome: 'already_present', citation: 'Consob, delibera 2 luglio 2025, n. 23623' },
-      { reference: 'doc. web n. 1712680', outcome: 'not_storable',
-        detail: 'È un documento senza numero di registro: VisuaLex lo legge, ma non lo conserva ancora in una pratica.' },
+      { reference: 'Garante privacy, doc. web n. 1990002', outcome: 'not_storable',
+        detail: 'È un documento senza numero né data (per esempio una FAQ): VisuaLex lo legge, ma non lo conserva in una pratica.' },
     ];
     env.stub.apiOverride = (method, path) =>
       method === 'POST' && path === '/dossiers/d1/decisions' ? [200, { results }] : undefined;
