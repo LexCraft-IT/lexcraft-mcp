@@ -505,6 +505,13 @@ describe('omnilex_crea_dossier', () => {
 });
 
 describe('omnilex_aggiungi_sentenze_dossier', () => {
+  it('says which courts it reads, the European Court of Human Rights by application and day among them', async () => {
+    const { tools } = await client.listTools();
+    const add = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')!;
+    expect(add.description).toContain('la Corte EDU (ric. n. e data)');
+    expect(add.description).toContain('di un’altra corte risponde quale ha riconosciuto e non la aggiunge');
+  });
+
   it('adds decisions in words to the dossier named, and passes each outcome through unchanged', async () => {
     const results = [
       { reference: 'Cass. civ., sez. un., n. 31310/2024', outcome: 'added', citation: 'Cass. civ., sez. un., sent. 6 dicembre 2024, n. 31310', itemId: 'x' },
