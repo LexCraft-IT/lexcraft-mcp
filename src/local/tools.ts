@@ -93,6 +93,11 @@ const PROCEEDING_FIELDS = ['type', 'rite', 'degree', 'subject', 'clientRole', 'c
 const EVENT_FIELDS = ['title', 'type', 'date', 'time', 'origin', 'rule', 'mode', 'peremptory', 'responsibleMemberId', 'noticeDays', 'toVerify', 'notes', 'channel', 'receivedAtTime', 'expectedAmountCents', 'paidAmountCents', 'recheckOn', 'hearingOutcome', 'doneDate', 'receiptsComplete', 'receiptsArchived', 'receiptsArchivedOn', 'status'];
 const SUBJECT_FIELDS = ['kind', 'name', 'taxCode', 'vatNumber', 'address', 'phone', 'email', 'pec', 'notes'];
 const PARTY_FIELDS = ['subjectId', 'proceeding', 'role', 'side', 'label'];
+// The values the app takes for a party (lexcraft-core `src/work/validation.ts`): said to the model, which otherwise guesses
+// a court's words («attore», «plaintiff») and is refused (T161).
+const PARTY_VALUES =
+  'role: client, counterparty, counterparty_lawyer, co_counsel, domiciliary, judge, expert, third_party, other. ' +
+  'side (facoltativo, se manca lo dà il ruolo): ours (la nostra parte), theirs (la controparte), neutral.';
 const ENTRY_FIELDS = ['kind', 'practice', 'proceeding', 'event', 'date', 'minutes', 'amountCents', 'rateCents', 'memberId', 'description', 'billable'];
 const FEE_FIELDS = ['practice', 'kind', 'proformaId', 'take', 'entryIds', 'recipientSubjectId', 'reason', 'amountCents', 'invoiceNumber', 'invoicedOn', 'notes'];
 const COLLECTION_FIELDS = ['feeDocumentId', 'practice', 'date', 'amountCents', 'note'];
@@ -154,6 +159,9 @@ function newImpegno(args: Record<string, unknown>): Record<string, unknown> {
   const kind = TIPI[args.tipo as keyof typeof TIPI];
   const body: Record<string, unknown> = { kind, ...impegnoBody(args) };
   if (kind === 'task') {
+    // A task belongs to a practice, never to a proceeding: a proceeding's code names its practice (P-001-A → P-001).
+    const practiceCode = args.pratica ?? (typeof args.procedimento === 'string' ? args.procedimento.replace(/-[A-Z]{1,4}$/, '') : undefined);
+    if (practiceCode !== undefined) body.practice = practiceCode;
     if (args.data !== undefined) body.plannedDate = args.data;
     if (args.ora !== undefined) body.plannedTime = args.ora;
     if (args.scadenza !== undefined) body.dueDate = args.scadenza;
@@ -167,6 +175,13 @@ function newImpegno(args: Record<string, unknown>): Record<string, unknown> {
   if (args.origine !== undefined) eventFields.origin = args.origine;
   if (args.regola !== undefined) eventFields.rule = args.regola;
   if (Object.keys(eventFields).length) body.event = eventFields;
+  return body;
+}
+
+/** An outcome's body: the next hearing written as its day alone is the app's `{ date }` (T161). */
+function outcomeBody(args: Record<string, unknown>): Record<string, unknown> {
+  const body: Record<string, unknown> = withVersion(args);
+  if (typeof body.nextHearing === 'string') body.nextHearing = { date: body.nextHearing };
   return body;
 }
 
@@ -281,8 +296,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_crea_pratica', title: 'Crea una pratica', kind: 'write',
-    description: 'Apre una pratica nuova; il codice lo dà l’app se non lo indichi.',
-    input: { dati: dati([...PRACTICE_FIELDS, 'code', 'dossierId', 'name'], 'Tutti facoltativi.').optional() },
+    description: 'Apre una pratica nuova; il codice lo dà l’app se non lo indichi. Il nome della pratica va in dati.name.',
+    input: { dati: dati([...PRACTICE_FIELDS, 'code', 'dossierId', 'name'], 'Tutti facoltativi. name: il nome della pratica (senza, il suo codice); dossierId: un dossier di lavoro che c’è già, in luogo di name.').optional() },
     to: (a) => ({ method: 'POST', path: '/practices', body: fieldsOf(a) }),
   },
   {
@@ -319,11 +334,11 @@ export const TOOLS: ToolDef[] = [
   // Agenda and events.
   {
     name: 'work_agenda', title: 'Agenda', kind: 'read',
-    description: 'L’agenda: la settimana, il mese, gli atti da depositare, gli allarmi; o gli eventi di un membro o di un’area.',
+    description: 'L’agenda: la settimana, il mese, gli atti da depositare, gli allarmi; o gli eventi di un membro (vista persona, con membro) o di un’area (vista area, con area). Mostra udienze, termini e verifiche; i compiti sono in work_elenca_impegni.',
     input: {
       vista: z.enum(['settimana', 'mese', 'atti', 'allarmi', 'persona', 'area']),
       membro: id('del membro, per la vista persona').optional(),
-      area: z.string().regex(/^[a-z_]{1,40}$/).optional().describe('Per la vista area'),
+      area: z.string().regex(/^[a-z_]{1,40}$/).optional().describe('Per la vista area: judicial, out_of_court, enforcement, insolvency'),
       filtri: filtri(['today (AAAA-MM-GG: il giorno da cui contare)', 'month (AAAA-MM, vista mese)', 'area (vista mese)', 'scope (firm|mine)']),
     },
     to: (a) => {
@@ -346,8 +361,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_crea_evento', title: 'Crea un evento', kind: 'write',
-    description: 'Un’udienza, un termine o una verifica in un procedimento; la data o un’origine con una regola.',
-    input: { procedimento: proceeding, dati: dati(EVENT_FIELDS) },
+    description: 'Un’udienza, un termine o una verifica in un procedimento; la data o un’origine con una regola. Nasce da fare (status to_do) o in bozza (draft): un evento già avvenuto si crea e poi si chiude con work_esito_evento (fatto, o tenuta per un’udienza).',
+    input: { procedimento: proceeding, dati: dati(EVENT_FIELDS, 'title e type (hearing|deadline|check) obbligatori; date oppure origin con rule; status solo to_do o draft.') },
     to: (a) => ({ method: 'POST', path: '/events', body: { ...fieldsOf(a), proceeding: a.procedimento } }),
   },
   {
@@ -358,9 +373,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_esito_evento', title: 'Registra l’esito di un evento', kind: 'write',
-    description: 'Fatto (status, date), udienza tenuta (outcome, nextHearing), rinvio (date, time, follow), riverifica (recheckOn, close), pagamento (date, amount, full).',
+    description: 'Fatto (status done|filed|accepted|not_due, date), udienza tenuta (outcome: il testo dell’esito; nextHearing: la prossima udienza, { date, time, title, mode } o solo la data AAAA-MM-GG), rinvio (date, time, follow), riverifica (recheckOn, close), pagamento (date, amount in centesimi, full).',
     input: { evento: event, esito: z.enum(['fatto', 'tenuta', 'rinvio', 'riverifica', 'pagamento']), versione: version, dati: dati(['status', 'date', 'time', 'outcome', 'nextHearing', 'follow', 'recheckOn', 'close', 'amount', 'full']).optional() },
-    to: (a) => ({ method: 'POST', path: `/events/${enc(a.evento)}/${OUTCOMES[a.esito as keyof typeof OUTCOMES]}`, body: withVersion(a) }),
+    to: (a) => ({ method: 'POST', path: `/events/${enc(a.evento)}/${OUTCOMES[a.esito as keyof typeof OUTCOMES]}`, body: outcomeBody(a) }),
   },
   // Impegni.
   {
@@ -371,7 +386,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_crea_impegno', title: 'Crea un impegno', kind: 'write',
-    description: 'Un compito, o un’udienza, un termine o una verifica di una pratica o di un procedimento.',
+    description: 'Un compito, o un’udienza, un termine o una verifica di una pratica o di un procedimento. Un compito si lega alla pratica (pratica, o il procedimento, che la nomina); udienza, termine e verifica al procedimento.',
     input: {
       tipo: z.enum(['compito', 'udienza', 'termine', 'verifica']),
       ...impegnoFields,
@@ -401,7 +416,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_impegni_da_evento', title: 'Crea gli impegni di un evento', kind: 'write',
-    description: 'Crea gli impegni proposti per un evento (le proposte di work_leggi_evento, scelte e modificate).',
+    description: 'Crea gli impegni proposti per un evento (le proposte di work_leggi_evento, scelte e modificate). Ogni proposta è { template, title?, plannedDate? }: template come la dà work_leggi_evento. Senza modelli di impegni (work_imposta_modelli_impegni) non ci sono proposte.',
     input: { evento: event, proposte: z.array(z.record(z.string(), z.unknown())).min(1).max(50) },
     to: (a) => ({ method: 'POST', path: `/events/${enc(a.evento)}/tasks`, body: { proposals: a.proposte } }),
   },
@@ -444,13 +459,13 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'work_aggiungi_parte', title: 'Aggiungi una parte', kind: 'write',
     description: 'Un soggetto della rubrica come parte di una pratica (o di un suo procedimento).',
-    input: { pratica: practice, dati: dati(PARTY_FIELDS, 'subjectId e role obbligatori.') },
+    input: { pratica: practice, dati: dati(PARTY_FIELDS, `subjectId e role obbligatori. ${PARTY_VALUES}`) },
     to: (a) => ({ method: 'POST', path: `/practices/${enc(a.pratica)}/parties`, body: fieldsOf(a) }),
   },
   {
     name: 'work_modifica_parte', title: 'Modifica una parte', kind: 'write',
     description: 'Ruolo, lato, etichetta o procedimento di una parte.',
-    input: { id: id('della parte'), versione: version, dati: dati(['proceeding', 'role', 'side', 'label']) },
+    input: { id: id('della parte'), versione: version, dati: dati(['proceeding', 'role', 'side', 'label'], PARTY_VALUES) },
     to: (a) => ({ method: 'PATCH', path: `/parties/${enc(a.id)}`, body: withVersion(a) }),
   },
   {
@@ -558,7 +573,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_documento_compenso', title: 'Prendi voci, emetti o riapri un documento', kind: 'write',
-    description: 'prendi_voci: aggiunge le voci da fatturare a una bozza; emetti (issuedOn facoltativo); riapri.',
+    description: 'prendi_voci: aggiunge le voci da fatturare a una bozza; emetti (issuedOn facoltativo: il documento deve avere destinatario, recipientSubjectId, e causale, reason); riapri.',
     input: { id: id('del documento'), azione: z.enum(['prendi_voci', 'emetti', 'riapri']), versione: version, emesso_il: day.optional() },
     to: (a) => ({
       method: 'POST',
@@ -684,7 +699,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'work_crea_regola', title: 'Crea una regola dei termini', kind: 'confirmed',
     description: 'Una regola nuova. Cambia i termini che calcola: chiede conferma all’utente.',
-    input: { dati: dati(RULE_FIELDS, 'code, description, direction, quantity e unit obbligatori.') },
+    input: { dati: dati(RULE_FIELDS, 'Obbligatori: code, description, direction (forward|backward), quantity, unit (days|months|years; backward solo days), summerSuspension, holidayPolicy (extend|anticipate), saturdayIsHoliday e followsPostponement (sì o no).') },
     to: (a) => ({ method: 'POST', path: '/rules', body: fieldsOf(a) }),
     question: ruleQuestion('nuova'),
   },
@@ -723,6 +738,10 @@ export const TOOLS: ToolDef[] = [
 /** A tool's arguments that must have a shape before anything is sent: the trash's code by its kind, a new rule's code. */
 export function checkArguments(tool: ToolDef, args: Record<string, unknown>): string | null {
   if (tool.name === 'work_crea_regola' && !ruleCode(args)) return 'Il codice della regola (dati.code) va scritto con lettere maiuscole, cifre e trattini.';
+  if (tool.name === 'work_agenda' && args.vista === 'persona' && args.membro === undefined) return 'La vista persona vuole il membro (work_studio dà gli id dei membri).';
+  if (tool.name === 'work_agenda' && args.vista === 'area' && args.area === undefined) return 'La vista area vuole l’area: judicial, out_of_court, enforcement o insolvency.';
+  if (tool.name === 'work_crea_impegno' && args.tipo === 'compito' && typeof args.pratica === 'string' && typeof args.procedimento === 'string'
+    && !args.procedimento.startsWith(`${args.pratica}-`)) return 'Il procedimento non è di questa pratica.';
   if (tool.name === 'work_cestina' || tool.name === 'work_ripristina') {
     const kind = TRASH[String(args.cosa)];
     if (!kind) return 'Tipo non previsto.';
