@@ -23,6 +23,7 @@ const KIND_PLURALS: Record<string, [string, string]> = {
   note: ['nota', 'note'],
   section: ['sezione', 'sezioni'],
   sentenza: ['sentenza', 'sentenze'],
+  provvedimento: ['provvedimento', 'provvedimenti'],
 };
 
 /** «: 2 norme, 3 note» for the entries the dialog does not list one by one (they follow the model's order). */

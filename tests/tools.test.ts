@@ -524,6 +524,26 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
     expect(write).toMatchObject({ path: '/dossiers/d1/decisions', bearer: 'api-token-for-dossier:write', body: { references: sentenze } });
   });
 
+  it('adds the measures of the authorities the same way, and says so to the model', async () => {
+    const results = [
+      { reference: 'Garante privacy, provv. n. 112/2023', outcome: 'added', citation: 'Garante privacy, provv. 30 marzo 2023, n. 112 [doc. web n. 9870832]', itemId: 'p1' },
+      { reference: 'delibera Consob n. 23623', outcome: 'already_present', citation: 'Consob, delibera 2 luglio 2025, n. 23623' },
+      { reference: 'Garante privacy, doc. web n. 1990002', outcome: 'not_storable',
+        detail: 'È un documento senza numero né data (per esempio una FAQ): VisuaLex lo legge, ma non lo conserva in una pratica.' },
+    ];
+    env.stub.apiOverride = (method, path) =>
+      method === 'POST' && path === '/dossiers/d1/decisions' ? [200, { results }] : undefined;
+    const sentenze = results.map((r) => r.reference);
+    const result = await client.callTool({ name: 'omnilex_aggiungi_sentenze_dossier', arguments: { dossier: 'Prova', sentenze } });
+    expect(json(result)).toEqual({ dossier: { id: 'd1', nome: 'Prova' }, esiti: results });
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')?.description ?? '';
+    expect(description).toContain('Garante privacy');
+    expect(description).toContain('Consob');
+    expect(description).toContain('doc. web n. 1712680');
+    expect(description).not.toContain('«doc. web n. …»');
+  });
+
   it('takes 1 to 10 references', async () => {
     for (const sentenze of [[], Array.from({ length: 11 }, (_, i) => `Cass. civ. ${i + 1}/2024`)]) {
       const result = await client.callTool({ name: 'omnilex_aggiungi_sentenze_dossier', arguments: { dossier: 'd1', sentenze } });

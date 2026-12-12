@@ -148,7 +148,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   words, read and confirmed at their source by `apps/server`'s `POST /dossiers/:id/decisions`;
   the Cassazione, the Corte costituzionale, the Court of Justice and the General Court of the
   Union (by their case), the Consiglio di Stato, the C.G.A.R.S. and the TAR (by kind, and a TAR by
-  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
+  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); the measures of two authorities too, the Garante privacy and CONSOB, which the server stores as `provvedimento` entries (one tool for decisions and measures, the owner's decision of 13 October 2026; core design `docs/superpowers/specs/2026-12-12-authorities-soft-law-design.md` §7), a document of an authority with no register number being answered `not_storable`; a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
   description tells the model not to fall back to a note; design
   `docs/superpowers/specs/2026-10-12-decisions-mcp-and-eu-courts-design.md` §2; the server's `candidates` is left out of
   its answer, `detail` names them), `omnilex_aggiungi_nota_dossier` (`note`, 1–10
