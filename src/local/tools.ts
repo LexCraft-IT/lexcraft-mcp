@@ -334,11 +334,11 @@ export const TOOLS: ToolDef[] = [
   // Agenda and events.
   {
     name: 'work_agenda', title: 'Agenda', kind: 'read',
-    description: 'L’agenda: la settimana, il mese, gli atti da depositare, gli allarmi; o gli eventi di un membro o di un’area.',
+    description: 'L’agenda: la settimana, il mese, gli atti da depositare, gli allarmi; o gli eventi di un membro (vista persona, con membro) o di un’area (vista area, con area). Mostra udienze, termini e verifiche; i compiti sono in work_elenca_impegni.',
     input: {
       vista: z.enum(['settimana', 'mese', 'atti', 'allarmi', 'persona', 'area']),
       membro: id('del membro, per la vista persona').optional(),
-      area: z.string().regex(/^[a-z_]{1,40}$/).optional().describe('Per la vista area'),
+      area: z.string().regex(/^[a-z_]{1,40}$/).optional().describe('Per la vista area: judicial, out_of_court, enforcement, insolvency'),
       filtri: filtri(['today (AAAA-MM-GG: il giorno da cui contare)', 'month (AAAA-MM, vista mese)', 'area (vista mese)', 'scope (firm|mine)']),
     },
     to: (a) => {
@@ -416,7 +416,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_impegni_da_evento', title: 'Crea gli impegni di un evento', kind: 'write',
-    description: 'Crea gli impegni proposti per un evento (le proposte di work_leggi_evento, scelte e modificate).',
+    description: 'Crea gli impegni proposti per un evento (le proposte di work_leggi_evento, scelte e modificate). Ogni proposta è { template, title?, plannedDate? }: template come la dà work_leggi_evento. Senza modelli di impegni (work_imposta_modelli_impegni) non ci sono proposte.',
     input: { evento: event, proposte: z.array(z.record(z.string(), z.unknown())).min(1).max(50) },
     to: (a) => ({ method: 'POST', path: `/events/${enc(a.evento)}/tasks`, body: { proposals: a.proposte } }),
   },
@@ -573,7 +573,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'work_documento_compenso', title: 'Prendi voci, emetti o riapri un documento', kind: 'write',
-    description: 'prendi_voci: aggiunge le voci da fatturare a una bozza; emetti (issuedOn facoltativo); riapri.',
+    description: 'prendi_voci: aggiunge le voci da fatturare a una bozza; emetti (issuedOn facoltativo: il documento deve avere destinatario, recipientSubjectId, e causale, reason); riapri.',
     input: { id: id('del documento'), azione: z.enum(['prendi_voci', 'emetti', 'riapri']), versione: version, emesso_il: day.optional() },
     to: (a) => ({
       method: 'POST',
@@ -699,7 +699,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'work_crea_regola', title: 'Crea una regola dei termini', kind: 'confirmed',
     description: 'Una regola nuova. Cambia i termini che calcola: chiede conferma all’utente.',
-    input: { dati: dati(RULE_FIELDS, 'code, description, direction, quantity e unit obbligatori.') },
+    input: { dati: dati(RULE_FIELDS, 'Obbligatori: code, description, direction (forward|backward), quantity, unit (days|months|years; backward solo days), summerSuspension, holidayPolicy (extend|anticipate), saturdayIsHoliday e followsPostponement (sì o no).') },
     to: (a) => ({ method: 'POST', path: '/rules', body: fieldsOf(a) }),
     question: ruleQuestion('nuova'),
   },
@@ -738,6 +738,10 @@ export const TOOLS: ToolDef[] = [
 /** A tool's arguments that must have a shape before anything is sent: the trash's code by its kind, a new rule's code. */
 export function checkArguments(tool: ToolDef, args: Record<string, unknown>): string | null {
   if (tool.name === 'work_crea_regola' && !ruleCode(args)) return 'Il codice della regola (dati.code) va scritto con lettere maiuscole, cifre e trattini.';
+  if (tool.name === 'work_agenda' && args.vista === 'persona' && args.membro === undefined) return 'La vista persona vuole il membro (work_studio dà gli id dei membri).';
+  if (tool.name === 'work_agenda' && args.vista === 'area' && args.area === undefined) return 'La vista area vuole l’area: judicial, out_of_court, enforcement o insolvency.';
+  if (tool.name === 'work_crea_impegno' && args.tipo === 'compito' && typeof args.pratica === 'string' && typeof args.procedimento === 'string'
+    && !args.procedimento.startsWith(`${args.pratica}-`)) return 'Il procedimento non è di questa pratica.';
   if (tool.name === 'work_cestina' || tool.name === 'work_ripristina') {
     const kind = TRASH[String(args.cosa)];
     if (!kind) return 'Tipo non previsto.';
