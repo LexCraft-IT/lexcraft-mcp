@@ -61,4 +61,5 @@ describe('the local tools, as an AI application seeding Work uses them', () => {
     expect(checkArguments(tool('work_agenda'), { vista: 'area' })).toMatch(/judicial/);
     expect(checkArguments(tool('work_agenda'), { vista: 'area', area: 'judicial' })).toBeNull();
     expect(checkArguments(tool('work_agenda'), { vista: 'settimana' })).toBeNull();
+  });
 });
