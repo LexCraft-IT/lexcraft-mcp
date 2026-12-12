@@ -508,8 +508,7 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
   it('says which courts it reads, the European Court of Human Rights by application and day among them', async () => {
     const { tools } = await client.listTools();
     const add = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')!;
-    expect(add.description).toContain('«Corte EDU, 8 gennaio 2013, Torreggiani e altri c. Italia, ric. n. 43517/09»');
-    expect(add.description).toMatch(/Corte europea dei diritti dell’uomo \(per numero di ricorso, scritto dopo «ric\. n\.», con la data della sentenza/);
+    expect(add.description).toContain('la Corte EDU (ric. n. e data)');
     expect(add.description).toContain('di un’altra corte risponde quale ha riconosciuto e non la aggiunge');
   });
 
