@@ -15,6 +15,7 @@ import { COURSE_TOOL_SCOPES } from './tools/courses.js';
 import { GLOSS_TOOL_SCOPES } from './tools/glosses.js';
 import { PRATICA_TOOL_SCOPES } from './tools/pratica.js';
 import { TRACE_TOOL_SCOPES } from './tools/traces.js';
+import { RASSEGNE_TOOL_SCOPES } from './tools/rassegne.js';
 
 /** Hostnames always accepted besides the endpoint's: the health check calls the loopback. */
 const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
@@ -51,7 +52,7 @@ function scopesNeeded(message: unknown): string[] {
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
   // A table's own entry only: `constructor` or `toString` is a name a client can send, and every object has one.
   const name = params.name;
-  const scopes = [TOOL_SCOPES, PRATICA_TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
+  const scopes = [TOOL_SCOPES, PRATICA_TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES, RASSEGNE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
   if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
