@@ -541,6 +541,7 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
     expect(description).toContain('Garante privacy');
     expect(description).toContain('Consob');
     expect(description).toContain('non conservabile');
+    expect(description).not.toContain('«doc. web n. …»');
   });
 
   it('takes 1 to 10 references', async () => {

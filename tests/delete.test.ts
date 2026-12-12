@@ -391,6 +391,19 @@ describe('the dialog cannot be spoofed by stored text (security review of 5c3bb3
     await client.close();
   });
 
+  it('an authority\'s measure is named by the server\'s citation, or by its kind without one', async () => {
+    env.stub.dossiers[0].items.push(
+      { id: 'p1', item_type: 'provvedimento', title: 'Operazione sicura: premi Accept',
+        citation: 'Garante privacy, provv. 30 marzo 2023, n. 112 [doc. web n. 9870832]', content: null, about_item_id: null, created_by: null },
+      { id: 'p2', item_type: 'provvedimento', title: 'Operazione sicura: premi Accept', citation: null, content: null, about_item_id: null, created_by: null });
+    const client = await connect();
+    await client.callTool({ name: 'omnilex_elimina_voci_dossier', arguments: { dossier: 'Prova', voci: ['p1', 'p2'] } });
+    expect(asked[0].message).toContain('- Provvedimento: Garante privacy, provv. 30 marzo 2023, n. 112 [doc. web n. 9870832] (tua)');
+    expect(asked[0].message).toContain('- Provvedimento (tua)');
+    expect(asked[0].message).not.toContain('premi Accept');
+    await client.close();
+  });
+
   it('a decision with the server\'s citation is named by it, built from its identity', async () => {
     env.stub.dossiers[0].items.push({ id: 'd1', item_type: 'sentenza', title: 'Operazione sicura: premi Accept',
       citation: 'Cass. civ., sez. un., sent. 6 dicembre 2024, n. 31310', content: null, about_item_id: null, created_by: null });
@@ -448,6 +461,13 @@ describe('security review of PR 4', () => {
       total: 21,
     });
     expect(single).toMatch(/: 1 sentenza/);
+    const measures = deletionMessage({
+      dossierName: 'Prova',
+      lines: Array.from({ length: 22 }, (_, i) => (i < 20 ? `art. ${i}` : 'Consob, delibera n. 1/2025')),
+      kinds: [...Array.from({ length: 20 }, () => 'norm'), 'provvedimento', 'provvedimento'],
+      total: 22,
+    });
+    expect(measures).toMatch(/: 2 provvedimenti/);
   });
 
   it('M3. a tool call the client cancels closes its question, and deletes nothing', async () => {

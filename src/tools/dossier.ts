@@ -55,17 +55,19 @@ export const restorableUntil = (): string =>
   new Date(Date.now() + TRASH_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
- * How an entry reads in the dialog: a norm or a decision by the citation the server builds
+ * How an entry reads in the dialog: a norm, a decision or an authority's measure by the citation the server builds
  * from its structured fields; anything else by its kind. Titles, labels and note texts may
  * have been written by a model, and must never speak in the dialog.
  */
-const KIND_WORDS: Record<string, string> = { norm: 'Norma', note: 'Nota', section: 'Sezione', sentenza: 'Sentenza' };
+const KIND_WORDS: Record<string, string> = { norm: 'Norma', note: 'Nota', section: 'Sezione', sentenza: 'Sentenza', provvedimento: 'Provvedimento' };
 /** Who wrote it, from the server's mark; never the application's own (self-chosen) name. */
 const author = (item: ApiDossierItem): string =>
   item.created_by ? (item.item_type === 'note' ? ' (scritta da un’applicazione collegata)' : ' (di un’applicazione collegata)') : ' (tua)';
 const entryLine = (item: ApiDossierItem, all: ApiDossierItem[]): string => {
   if (item.item_type === 'norm') return item.citation ?? KIND_WORDS.norm;
-  if (item.item_type === 'sentenza' && item.citation) return `${KIND_WORDS.sentenza}: ${item.citation}${author(item)}`;
+  if ((item.item_type === 'sentenza' || item.item_type === 'provvedimento') && item.citation) {
+    return `${KIND_WORDS[item.item_type]}: ${item.citation}${author(item)}`;
+  }
   if (item.item_type === 'note') {
     const article = item.about_item_id ? all.find((other) => other.id === item.about_item_id && other.item_type === 'norm') : undefined;
     return `${article?.citation ? `Nota su ${article.citation}` : 'Nota'}${author(item)}`;
@@ -539,7 +541,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig, run: 
         `Aggiunge a una pratica da 1 a ${MAX_DECISIONS} sentenze indicate a parole come le scrive un avvocato («Cass. civ., sez. un., n. 31310/2024», «Corte cost. n. 71/2020», «CGUE, C-634/21», «Cons. Stato, sez. VI, n. 2270/2019», «TAR Lazio, Roma, ord. n. 1234/2020»), una decisione per riferimento. ` +
         'Oggi legge la Corte di cassazione, la Corte costituzionale, la Corte di giustizia e il Tribunale dell’Unione europea (per numero di causa), il Consiglio di Stato, il C.G.A.R.S. e i TAR (senza «ord.» o «decr.» cerca una sentenza; un TAR va indicato con la regione o la sede; i pareri no); di un’altra corte risponde quale ha riconosciuto e non la aggiunge. ' +
         'Aggiunge allo stesso modo i provvedimenti di due autorità: il Garante privacy, con numero di registro e data o anno («Garante privacy, provv. 30 marzo 2023, n. 112», «Garante privacy, provv. n. 112/2023»), e la Consob, con tipo e numero («delibera Consob n. 23623», «Consob, comunicazione n. 13/25 del 4 luglio 2025», «Consob, richiamo di attenzione n. 14/25»). ' +
-        'Ogni decisione è verificata sulla sua fonte prima di essere salvata: l’esito di ciascuna è aggiunta, già presente, non riconosciuta, corte non supportata, ambigua, inesistente, non verificabile o, per un documento di un’autorità senza numero di registro (una FAQ, un avviso, «doc. web n. …»), non conservabile. ' +
+        'Ogni decisione è verificata sulla sua fonte prima di essere salvata: l’esito di ciascuna è aggiunta, già presente, non riconosciuta, corte non supportata, ambigua, inesistente, non verificabile o, per un documento di un’autorità senza numero di registro (una FAQ, un avviso, anche se citati per doc. web), non conservabile. ' +
         'Una decisione non aggiunta non va riportata in una nota come se fosse verificata. Non modifica né cancella nulla.',
       inputSchema: z.object({
         dossier: z.string().min(1).max(200).describe('Id della pratica, o il suo nome esatto'),
