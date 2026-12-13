@@ -81,7 +81,7 @@ interface Result {
 }
 const text = (result: Result | undefined) => result?.content?.[0]?.text ?? '';
 const ACCEPT = { conferma: { action: 'accept', content: { conferma: true } } };
-const VOCI = 'omnilex_elimina_voci_dossier';
+const VOCI = 'lexcraft_elimina_voci_dossier';
 const trashCalls = () => env.stub.apiCalls.filter((c) => c.method === 'POST' && c.path.includes('/trash'));
 const deleteExchanges = () => env.stub.exchanges.filter((e) => e.scope === 'content:delete');
 const nothingDeleted = () => {
@@ -107,7 +107,7 @@ describe('the two calls', () => {
       mode: 'form',
       requestedSchema: { type: 'object', properties: { conferma: { type: 'boolean', title: 'Confermo', default: false } }, required: ['conferma'] },
     });
-    expect(question.params.message).toContain('ELIMINAZIONE — Spostare nel cestino 1 voce della pratica «Prova»?');
+    expect(question.params.message).toContain('ELIMINAZIONE — Spostare nel cestino 1 voce del dossier «Prova»?');
     expect(question.params.message).toContain('art. 3, l. 31 dicembre 2012, n. 247');
     expect(result!.requestState).toMatch(/^v1\./);
     nothingDeleted();
@@ -137,15 +137,15 @@ describe('the two calls', () => {
   });
 
   it('works the same for a whole dossier and for cards', async () => {
-    const whole = await ask('omnilex_elimina_dossier', { dossier: 'Altra' });
-    expect(whole.message).toContain('la pratica «Altra» con 1 voce');
-    const gone = await call('omnilex_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: whole.state });
+    const whole = await ask('lexcraft_elimina_dossier', { dossier: 'Altra' });
+    expect(whole.message).toContain('il dossier «Altra» con 1 voce');
+    const gone = await call('lexcraft_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: whole.state });
     expect(JSON.parse(text(gone.result))).toMatchObject({ dossier_nel_cestino: 'Altra', voci: 1 });
     expect(trashCalls()).toEqual([expect.objectContaining({ path: '/dossiers/d2/trash', body: { itemIds: ['k1'], taskCount: 0 } })]);
 
-    const cards = await ask('lingolex_elimina_card', { schede: ['c1'] });
+    const cards = await ask('lexcraft_elimina_card', { schede: ['c1'] });
     expect(cards.message).toContain('1 scheda di Learn');
-    const moved = await call('lingolex_elimina_card', { schede: ['c1'] }, { inputResponses: ACCEPT, requestState: cards.state });
+    const moved = await call('lexcraft_elimina_card', { schede: ['c1'] }, { inputResponses: ACCEPT, requestState: cards.state });
     expect(JSON.parse(text(moved.result))).toMatchObject({ spostate_nel_cestino: 1 });
   });
 });
@@ -313,10 +313,10 @@ describe('a state that is not sound is refused, and nothing is read', () => {
 describe('a sound state confirms one operation only', () => {
   it('not another tool', async () => {
     const { state } = await ask(VOCI, { dossier: 'Altra', voci: ['k1'] });
-    const { result } = await call('omnilex_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: state });
+    const { result } = await call('lexcraft_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: state });
     // It is asked about what this call would delete; the Accept given for something else confirms nothing.
     expect(isQuestion(result)).toBe(true);
-    expect(result!.inputRequests!.conferma.params.message).toContain('la pratica «Altra»');
+    expect(result!.inputRequests!.conferma.params.message).toContain('il dossier «Altra»');
     nothingDeleted();
   });
 
@@ -334,7 +334,7 @@ describe('a sound state confirms one operation only', () => {
 
   it('not cards with a state for entries', async () => {
     const { state } = await ask();
-    const { result } = await call('lingolex_elimina_card', { schede: ['c1'] }, { inputResponses: ACCEPT, requestState: state });
+    const { result } = await call('lexcraft_elimina_card', { schede: ['c1'] }, { inputResponses: ACCEPT, requestState: state });
     expect(isQuestion(result)).toBe(true);
     nothingDeleted();
   });
@@ -346,9 +346,9 @@ describe('a sound state confirms one operation only', () => {
       () => (env.stub.dossiers[1].task_count = 2),
     ];
     for (const change of changes) {
-      const before = await ask('omnilex_elimina_dossier', { dossier: 'Altra' });
+      const before = await ask('lexcraft_elimina_dossier', { dossier: 'Altra' });
       change();
-      const { result } = await call('omnilex_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: before.state });
+      const { result } = await call('lexcraft_elimina_dossier', { dossier: 'Altra' }, { inputResponses: ACCEPT, requestState: before.state });
       // The user is shown what would go now, and asked again.
       expect(isQuestion(result)).toBe(true);
       expect(result!.inputRequests!.conferma.params.message).not.toBe(before.message);

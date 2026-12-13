@@ -56,11 +56,11 @@ describe('the list', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     // The Massimario's volumes come last, behind no switch.
-    expect(names.slice(-3)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce', 'omnilex_leggi_volumi_massimario']);
-    expect(names).not.toContain('omnilex_evidenzia_passaggi_dossier');
+    expect(names.slice(-3)).toEqual(['lexcraft_leggi_testo_voce', 'lexcraft_glossa_voce', 'lexcraft_leggi_volumi_massimario']);
+    expect(names).not.toContain('lexcraft_evidenzia_passaggi_dossier');
     for (const tool of tools) expect(JSON.stringify(tool)).not.toMatch(/evidenzia|colore|giallo/);
-    const read = tools.find((t) => t.name === 'omnilex_leggi_testo_voce')!;
-    const gloss = tools.find((t) => t.name === 'omnilex_glossa_voce')!;
+    const read = tools.find((t) => t.name === 'lexcraft_leggi_testo_voce')!;
+    const gloss = tools.find((t) => t.name === 'lexcraft_glossa_voce')!;
     expect(read.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(gloss.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     // P1: no tool confirms, validates, edits or removes a gloss.
@@ -78,8 +78,8 @@ describe('the list', () => {
       const client = await connect();
       const names = (await client.listTools()).tools.map((t) => t.name);
       // Quoting an entry verbatim is behind no switch (G-372).
-      expect(names.slice(-2)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_leggi_volumi_massimario']);
-      expect(names).not.toContain('omnilex_glossa_voce');
+      expect(names.slice(-2)).toEqual(['lexcraft_leggi_testo_voce', 'lexcraft_leggi_volumi_massimario']);
+      expect(names).not.toContain('lexcraft_glossa_voce');
       await client.close();
     }
   });
@@ -87,17 +87,17 @@ describe('the list', () => {
   it('refuses the old tool by name: it no longer exists', async () => {
     const client = await connect();
     // The SDK's v2 answers an unknown tool with a protocol error (-32602), as MCP 2026-07-28 says, not with a tool result.
-    const call = client.callTool({ name: 'omnilex_evidenzia_passaggi_dossier', arguments: { dossier: 'd1', voce: 'i1', passaggi: [{ testo: 'cagiona ad altri un danno ingiusto' }] } });
-    await expect(call).rejects.toThrow(/omnilex_evidenzia_passaggi_dossier not found/);
+    const call = client.callTool({ name: 'lexcraft_evidenzia_passaggi_dossier', arguments: { dossier: 'd1', voce: 'i1', passaggi: [{ testo: 'cagiona ad altri un danno ingiusto' }] } });
+    await expect(call).rejects.toThrow(/lexcraft_evidenzia_passaggi_dossier not found/);
     expect(posts()).toHaveLength(0);
     await client.close();
   });
 });
 
-describe('omnilex_leggi_testo_voce', () => {
+describe('lexcraft_leggi_testo_voce', () => {
   it('reads the entry’s text through a token scoped to the texts, and passes the server’s answer on', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_leggi_testo_voce', arguments: { dossier: 'Pratica', voce: 'i1', parte: 1 } });
+    const result = await client.callTool({ name: 'lexcraft_leggi_testo_voce', arguments: { dossier: 'Pratica', voce: 'i1', parte: 1 } });
     expect(json(result)).toEqual(TEXT_ANSWER);
     expect(env.stub.apiCalls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /dossiers', 'GET /dossiers/d1/items/i1/text']);
     expect(env.stub.exchanges.map((e) => e.scope)).toEqual(['dossier:read', 'dossier:text']);
@@ -108,7 +108,7 @@ describe('omnilex_leggi_testo_voce', () => {
     const said = 'Il testo di un considerando non si legge ancora da qui: aprilo nel lettore di LexCraft.';
     env.stub.apiOverride = (method, path) => (method === 'GET' && path.startsWith('/dossiers/d1/items/i1/text') ? [400, { detail: said }] : undefined);
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_leggi_testo_voce', arguments: { dossier: 'Pratica', voce: 'i1', parte: 1 } });
+    const result = await client.callTool({ name: 'lexcraft_leggi_testo_voce', arguments: { dossier: 'Pratica', voce: 'i1', parte: 1 } });
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toContain(said);
     await client.close();
@@ -118,14 +118,14 @@ describe('omnilex_leggi_testo_voce', () => {
     const said = 'Il testo di un considerando non si legge ancora da qui: aprilo nel lettore di LexCraft.';
     env.stub.apiOverride = (method, path) => (method === 'POST' && path === '/dossiers/d1/items/i1/glosses' ? [400, { detail: said }] : undefined);
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse: ONE } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse: ONE } });
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toContain(said);
     await client.close();
   });
 
   it('asks a connection made before the texts existed to sign in again for them', async () => {
-    for (const name of ['omnilex_leggi_testo_voce', 'omnilex_glossa_voce']) {
+    for (const name of ['lexcraft_leggi_testo_voce', 'lexcraft_glossa_voce']) {
       // The scope is checked before the tools, listed or not.
       const response = await rpc(
         env.mcpUrl,
@@ -141,11 +141,11 @@ describe('omnilex_leggi_testo_voce', () => {
   });
 });
 
-describe('omnilex_glossa_voce', () => {
+describe('lexcraft_glossa_voce', () => {
   it('sends the glosses with one token holding write and texts, and gives one outcome per gloss, no text', async () => {
     const client = await connect();
     const glosse = [...ONE, { testo: 'parole assente dal testo della norma', nota: 'x', prima: 'che', dopo: 'il' }];
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse } });
     expect(json(result)).toEqual({
       dossier: { id: 'd1', nome: 'Pratica' },
       voce: { id: 'i1', riferimento: 'art. 2043 c.c.' },
@@ -162,7 +162,7 @@ describe('omnilex_glossa_voce', () => {
 
   it('adds the general gloss as a note about the entry, after the passages, and says how it went', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: '  La norma generale sulla responsabilità.  ', glosse: ONE } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: '  La norma generale sulla responsabilità.  ', glosse: ONE } });
     expect(json(result)).toMatchObject({ glosse: [{ esito: 'proposta', id: 'h0' }], generale: { esito: 'aggiunta', id: 'n-new' } });
     expect(posts().map((c) => c.path)).toEqual(['/dossiers/d1/items/i1/glosses', '/dossiers/d1/notes']);
     expect(posts()[1].body).toEqual({ text: 'La norma generale sulla responsabilità.', aboutItemId: 'i1' });
@@ -175,7 +175,7 @@ describe('omnilex_glossa_voce', () => {
     env.stub.apiOverride = (method, path, body) =>
       path === '/dossiers/d1/notes' ? [400, { detail: 'La voce indicata non è un articolo di questa pratica.' }] : glosses(method, path, body);
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: 'Sulla sentenza.', glosse: ONE } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: 'Sulla sentenza.', glosse: ONE } });
     expect(result.isError).toBeFalsy();
     expect(json(result)).toMatchObject({
       glosse: [{ esito: 'proposta', id: 'h0' }],
@@ -188,7 +188,7 @@ describe('omnilex_glossa_voce', () => {
     env.stub.apiOverride = (method, path) =>
       path.endsWith('/glosses') ? [400, { detail: 'Questa voce mostra un testo non in vigore: le glosse non si vedrebbero.' }] : undefined;
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: 'Generale.', glosse: ONE } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', generale: 'Generale.', glosse: ONE } });
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toContain('le glosse non si vedrebbero');
     expect(posts().map((c) => c.path)).toEqual(['/dossiers/d1/items/i1/glosses']);
@@ -197,7 +197,7 @@ describe('omnilex_glossa_voce', () => {
 
   it('refuses before calling: no gloss, more than ten, a short quote, a missing, empty or long note, a long general one, a colour', async () => {
     const client = await connect();
-    const call = (args: Record<string, unknown>) => client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', ...args } });
+    const call = (args: Record<string, unknown>) => client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', ...args } });
     for (const args of [
       { glosse: [] },
       { generale: 'Solo generale.' },
@@ -222,7 +222,7 @@ describe('omnilex_glossa_voce', () => {
   it('says plainly when the entry is gone or the feature was switched off meanwhile', async () => {
     env.stub.apiOverride = (method, path) => (path.includes('/items/') ? [404, { detail: 'Non disponibile' }] : undefined);
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse: ONE } });
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd1', voce: 'i1', glosse: ONE } });
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toContain('la funzione non è attiva');
     await client.close();
@@ -230,7 +230,7 @@ describe('omnilex_glossa_voce', () => {
 
   it('asks for no colour and says the glosses are the model’s own words', async () => {
     const client = await connect();
-    const tool = (await client.listTools()).tools.find((t) => t.name === 'omnilex_glossa_voce')!;
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'lexcraft_glossa_voce')!;
     const item = (tool.inputSchema as { properties: { glosse: { items: { properties: Record<string, unknown>; required: string[] } } } }).properties.glosse.items;
     expect(Object.keys(item.properties).sort()).toEqual(['dopo', 'nota', 'prima', 'testo']);
     expect(item.required.sort()).toEqual(['nota', 'testo']);

@@ -12,7 +12,7 @@ beforeAll(async () => {
 afterAll(async () => env.close());
 
 const ALL = 'dossier:read dossier:write lingo:cards:read lingo:cards:write lingo:courses:read lingo:courses:write';
-const COURSE_TOOLS = ['lingolex_crea_percorso', 'lingolex_aggiungi_modulo', 'lingolex_aggiungi_esame', 'lingolex_percorsi'];
+const COURSE_TOOLS = ['lexcraft_crea_percorso', 'lexcraft_aggiungi_modulo', 'lexcraft_aggiungi_esame', 'lexcraft_percorsi'];
 
 const option = (chiave: string) => ({ chiave, testo: `Opzione ${chiave}`, spiegazione: `Perché ${chiave}` });
 const ITEM = { testo: 'Tizio registra un segno descrittivo: è valido?', opzioni: [option('a'), option('b')], corretta: 'a', applicazione: true, competenze: ['C1'] };
@@ -83,7 +83,7 @@ async function connect(token = 'all') {
 const text = (r: Awaited<ReturnType<Client['callTool']>>) => (r.content as { text: string }[])[0].text;
 const json = (r: Awaited<ReturnType<Client['callTool']>>) => JSON.parse(text(r));
 const posts = () => env.stub.apiCalls.filter((c) => c.method === 'POST');
-const schemaText = async (client: Client) => text(await client.callTool({ name: 'lingolex_schema_card', arguments: {} }));
+const schemaText = async (client: Client) => text(await client.callTool({ name: 'lexcraft_schema_card', arguments: {} }));
 
 describe('the switch', () => {
   it('lists no course tool, no card parameter and no course rule while the server has the courses off or cannot say', async () => {
@@ -92,7 +92,7 @@ describe('the switch', () => {
       const client = await connect();
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).filter((name) => COURSE_TOOLS.includes(name))).toEqual([]);
-      const save = tools.find((t) => t.name === 'lingolex_salva_card')!;
+      const save = tools.find((t) => t.name === 'lexcraft_salva_card')!;
       expect(JSON.stringify(save)).not.toMatch(/modulo|competenze/);
       expect(await schemaText(client)).not.toMatch(/PERCORSI|percorso/i);
       await client.close();
@@ -103,16 +103,16 @@ describe('the switch', () => {
     env.stub.features = { lingoCourses: true, assistantGlosses: true, assistantPassages: true };
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).slice(-7)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce', ...COURSE_TOOLS, 'omnilex_leggi_volumi_massimario']);
+    expect(tools.map((t) => t.name).slice(-7)).toEqual(['lexcraft_leggi_testo_voce', 'lexcraft_glossa_voce', ...COURSE_TOOLS, 'lexcraft_leggi_volumi_massimario']);
     // G-377, Q9: the destructive tools stay three, the courses' switch on or off.
     expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort()).toEqual([
-      'lingolex_elimina_card',
-      'omnilex_elimina_dossier',
-      'omnilex_elimina_voci_dossier',
+      'lexcraft_elimina_card',
+      'lexcraft_elimina_dossier',
+      'lexcraft_elimina_voci_dossier',
     ]);
     for (const name of COURSE_TOOLS) {
       const tool = tools.find((t) => t.name === name)!;
-      expect(tool.annotations?.readOnlyHint).toBe(name === 'lingolex_percorsi');
+      expect(tool.annotations?.readOnlyHint).toBe(name === 'lexcraft_percorsi');
       expect(tool.name).not.toMatch(/elimin|modific|aggiorn|sposta|ritir/);
     }
     expect(await schemaText(client)).toContain('PERCORSI');
@@ -135,24 +135,24 @@ describe('the switch', () => {
     env.stub.features = { lingoCourses: true };
     const on = await size();
     // Measured on 29 October 2026 (PR of M1): 14,562 off, 21,281 on; 14,605 off once #371 (`in_sospeso` in
-    // omnilex_crea_dossier's description) was in develop. On 30 October, with a module's lesson and verification
+    // lexcraft_crea_dossier's description) was in develop. On 30 October, with a module's lesson and verification
     // and an exam's questions shaped in the schema text instead (G-391): 14,605 off, 18,742 on, the courses 4,137.
     // With every switch on the list still passes the 18,000 characters of §10.6, an overshoot G-391 accepts until
     // the groups of #318 (1b) keep the courses out of a session that does not use them.
     // On 16 November 2026 (LC56) the case's three tools, always listed: 17,095 off, 2,490 more.
-    // On 17 November 2026 (D4) a note's simple Markdown said in omnilex_aggiungi_nota_dossier and both notes' `testo`: 17,308 off.
-    // On 12 December 2026 (T157) the Garante privacy's and CONSOB's measures said in omnilex_aggiungi_sentenze_dossier: 17,598 off.
+    // On 17 November 2026 (D4) a note's simple Markdown said in lexcraft_aggiungi_nota_dossier and both notes' `testo`: 17,308 off.
+    // On 12 December 2026 (T157) the Garante privacy's and CONSOB's measures said in lexcraft_aggiungi_sentenze_dossier: 17,598 off.
     // The same day (T155) the European Court of Human Rights there, in 30 characters: 17,630 off.
     expect(off).toBeLessThanOrEqual(17_650);
     expect(on - off).toBeLessThanOrEqual(4_200);
   });
 });
 
-describe('lingolex_crea_percorso', () => {
+describe('lexcraft_crea_percorso', () => {
   it('finds the dossier by name, sends the competences in order, and gives the codes the server gave', async () => {
     const client = await connect();
     const result = await client.callTool({
-      name: 'lingolex_crea_percorso',
+      name: 'lexcraft_crea_percorso',
       arguments: { titolo: 'Proprietà intellettuale', materia: 'DIRITTO_CIVILE', moduliPrevisti: 10, competenze: ['qualificare un segno', 'indicare gli impedimenti'], dossier: 'Studio PI' },
     });
     expect(result.isError).toBeFalsy();
@@ -168,7 +168,7 @@ describe('lingolex_crea_percorso', () => {
     env.stub.declarationAccepted = false;
     const client = await connect();
     const result = await client.callTool({
-      name: 'lingolex_crea_percorso',
+      name: 'lexcraft_crea_percorso',
       arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'd1' },
     });
     expect(result.isError).toBe(true);
@@ -180,17 +180,17 @@ describe('lingolex_crea_percorso', () => {
 
   it('never guesses a dossier', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'lingolex_crea_percorso', arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'studio pi' } });
+    const result = await client.callTool({ name: 'lexcraft_crea_percorso', arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'studio pi' } });
     expect(result.isError).toBe(true);
     expect(posts()).toEqual([]);
     await client.close();
   });
 });
 
-describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
+describe('lexcraft_aggiungi_modulo and lexcraft_aggiungi_esame', () => {
   it('sends the module whole, as S1 takes it, to its course', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
+    const result = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
     expect(result.isError).toBeFalsy();
     expect(json(result)).toMatchObject({ id: 'm-new', citazioni: 1, corso: { moduli: { contati: 2, previsti: 2 } } });
     expect(posts()).toMatchObject([{ path: '/lingo/corsi/p1/moduli', body: MODULE }]);
@@ -205,16 +205,16 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
       blocchi: [{ ...MODULE.blocchi[0], richiamo: [{ ...ITEM, corretta: 'g' }] }],
       quiz: MODULE.quiz.slice(0, 5),
     };
-    const refused = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...bad } });
+    const refused = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...bad } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toBe(
-      'Input validation error: Invalid arguments for tool lingolex_aggiungi_modulo: ' +
+      'Input validation error: Invalid arguments for tool lexcraft_aggiungi_modulo: ' +
         'Invalid option: expected one of "a"|"b"|"c"|"d"|"e"|"f" at blocchi[0].richiamo[0].corretta\n' +
         'Too small: expected array to have >=6 items at quiz',
     );
     // A key the module does not have is dropped, at any depth, as the typed schema did.
     const extra = { ...MODULE, blocchi: [{ ...MODULE.blocchi[0], colore: 'rosso' }], aperta: { ...MODULE.aperta, applicazione: true } };
-    const sent = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...extra } });
+    const sent = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...extra } });
     expect(sent.isError).toBeFalsy();
     expect(posts().map((call) => call.body)).toEqual([MODULE]);
     await client.close();
@@ -223,15 +223,15 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
   it('checks an exam’s questions and open question the same way (G-391)', async () => {
     const client = await connect();
     const bad = { domande: [ITEM, { ...ITEM, opzioni: [option('a')] }], aperta: { ...EXAM.aperta, rubrica: ['questione'] } };
-    const refused = await client.callTool({ name: 'lingolex_aggiungi_esame', arguments: { percorso: 'p1', ...bad } });
+    const refused = await client.callTool({ name: 'lexcraft_aggiungi_esame', arguments: { percorso: 'p1', ...bad } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toBe(
-      'Input validation error: Invalid arguments for tool lingolex_aggiungi_esame: ' +
+      'Input validation error: Invalid arguments for tool lexcraft_aggiungi_esame: ' +
         'Too small: expected array to have >=2 items at domande[1].opzioni\n' +
         'Too small: expected array to have >=3 items at aperta.rubrica',
     );
     const extra = { domande: [{ ...ITEM, peso: 2 }, ITEM], aperta: { ...EXAM.aperta, opzioni: [option('a'), option('b')] } };
-    const sent = await client.callTool({ name: 'lingolex_aggiungi_esame', arguments: { percorso: 'p1', ...extra } });
+    const sent = await client.callTool({ name: 'lexcraft_aggiungi_esame', arguments: { percorso: 'p1', ...extra } });
     expect(sent.isError).toBeFalsy();
     expect(posts().map((call) => call.body)).toEqual([EXAM]);
     await client.close();
@@ -241,9 +241,9 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
     env.stub.apiOverride = (method, path) =>
       method === 'POST' && path === '/lingo/corsi/p1/moduli' ? [400, { detail: 'Blocco 1: contiene tag HTML' }] : undefined;
     const client = await connect();
-    const refused = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
+    const refused = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
     expect(text(refused)).toBe('Richiesta non valida: Blocco 1: contiene tag HTML.');
-    const missing = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'altrui', ...MODULE } });
+    const missing = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'altrui', ...MODULE } });
     expect(text(missing)).toMatch(/^Percorso non trovato/);
     await client.close();
   });
@@ -256,9 +256,9 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
           ? [409, { detail: 'Un modulo ha al massimo 20 schede.' }]
           : undefined;
     const client = await connect();
-    expect(text(await client.callTool({ name: 'lingolex_aggiungi_esame', arguments: { percorso: 'p1', ...EXAM } }))).toBe('C’è già un esame finale non ancora svolto.');
-    expect(text(await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } }))).toBe('Il programma ha 2 moduli e sono già tutti presenti.');
-    expect(text(await client.callTool({ name: 'lingolex_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } }))).toBe('Un modulo ha al massimo 20 schede.');
+    expect(text(await client.callTool({ name: 'lexcraft_aggiungi_esame', arguments: { percorso: 'p1', ...EXAM } }))).toBe('C’è già un esame finale non ancora svolto.');
+    expect(text(await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } }))).toBe('Il programma ha 2 moduli e sono già tutti presenti.');
+    expect(text(await client.callTool({ name: 'lexcraft_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } }))).toBe('Un modulo ha al massimo 20 schede.');
     await client.close();
   });
 
@@ -266,16 +266,16 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
     env.stub.apiOverride = (method, path) =>
       method === 'POST' && path === '/lingo/corsi' ? [429, { quota: 'corso', resetsAt: '2026-10-30T10:00:00.000Z' }] : method === 'POST' && path === '/lingo/corsi/p1/moduli' ? 'drop' : undefined;
     const client = await connect();
-    const quota = await client.callTool({ name: 'lingolex_crea_percorso', arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'd1' } });
+    const quota = await client.callTool({ name: 'lexcraft_crea_percorso', arguments: { titolo: 'PI', materia: 'DIRITTO_CIVILE', moduliPrevisti: 1, competenze: ['qualificare un segno'], dossier: 'd1' } });
     expect(text(quota)).toContain('limite giornaliero di percorsi creati');
-    const dropped = await client.callTool({ name: 'lingolex_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
-    expect(text(dropped)).toBe('LexCraft non ha risposto e non so se è stato scritto: controlla con lingolex_percorsi prima di riprovare.');
+    const dropped = await client.callTool({ name: 'lexcraft_aggiungi_modulo', arguments: { percorso: 'p1', ...MODULE } });
+    expect(text(dropped)).toBe('LexCraft non ha risposto e non so se è stato scritto: controlla con lexcraft_percorsi prima di riprovare.');
     await client.close();
   });
 
   it('adds a final exam', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'lingolex_aggiungi_esame', arguments: { percorso: 'p1', ...EXAM } });
+    const result = await client.callTool({ name: 'lexcraft_aggiungi_esame', arguments: { percorso: 'p1', ...EXAM } });
     expect(json(result)).toEqual({ id: 'e-new', domande: 3, perIscrizione: true });
     expect(posts()).toMatchObject([{ path: '/lingo/corsi/p1/esami', body: EXAM }]);
     await client.close();
@@ -283,28 +283,28 @@ describe('lingolex_aggiungi_modulo and lingolex_aggiungi_esame', () => {
 
   it('asks a connection without the courses’ scopes to sign in again, before the tools', async () => {
     for (const [name, args] of [
-      ['lingolex_aggiungi_modulo', { percorso: 'p1', ...MODULE }],
-      ['lingolex_percorsi', {}],
+      ['lexcraft_aggiungi_modulo', { percorso: 'p1', ...MODULE }],
+      ['lexcraft_percorsi', {}],
     ] as const) {
       const response = await rpc(env.mcpUrl, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { authorization: 'Bearer cardsOnly' });
       expect(response.status).toBe(403);
-      expect(response.headers.get('www-authenticate')).toContain(name === 'lingolex_percorsi' ? 'lingo:courses:read"' : 'lingo:courses:write"');
+      expect(response.headers.get('www-authenticate')).toContain(name === 'lexcraft_percorsi' ? 'lingo:courses:read"' : 'lingo:courses:write"');
     }
     expect(env.stub.apiCalls).toHaveLength(0);
   });
 });
 
-describe('lingolex_percorsi', () => {
+describe('lexcraft_percorsi', () => {
   it('lists the user’s courses', async () => {
     const client = await connect();
-    const answer = json(await client.callTool({ name: 'lingolex_percorsi', arguments: {} }));
+    const answer = json(await client.callTool({ name: 'lexcraft_percorsi', arguments: {} }));
     expect(answer.percorsi).toMatchObject([{ id: 'p1', stato: 'in-preparazione', moduli: { contati: 1, previsti: 2 } }]);
     await client.close();
   });
 
   it('gives a course without its lessons, each flag with its module and question', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'lingolex_percorsi', arguments: { percorso: 'p1' } });
+    const result = await client.callTool({ name: 'lexcraft_percorsi', arguments: { percorso: 'p1' } });
     const answer = json(result);
     expect(answer.moduli).toEqual([{ id: 'm1', ordine: 1, titolo: 'I segni', minuti: 30, sostituisceId: null, competenze: ['C1'], blocchi: 2, parole: 11, domande: 2 }]);
     expect(answer.esami).toEqual([{ id: 'e1', perIscrizione: false, consegnato: false, createdAt: '2026-10-29T10:00:00.000Z', domande: [{ testo: 'Domanda d’esame', competenze: ['C1'] }] }]);
@@ -318,7 +318,7 @@ describe('lingolex_percorsi', () => {
 
   it('gives one module whole, with its flags and the user’s judgement', async () => {
     const client = await connect();
-    const answer = json(await client.callTool({ name: 'lingolex_percorsi', arguments: { percorso: 'p1', modulo: 'm1' } }));
+    const answer = json(await client.callTool({ name: 'lexcraft_percorsi', arguments: { percorso: 'p1', modulo: 'm1' } }));
     expect(answer.percorso).toEqual({ id: 'p1', titolo: 'Proprietà intellettuale', competenze: [{ codice: 'C1', ordine: 1, testo: 'qualificare un segno distintivo' }] });
     expect(answer.modulo.blocchi).toHaveLength(2);
     expect(answer.modulo.domande[1]).toMatchObject({ id: 'q2', corretta: 'b' });
@@ -329,17 +329,17 @@ describe('lingolex_percorsi', () => {
 
   it('refuses a module of no course, a module not in the course, and a course not the user’s', async () => {
     const client = await connect();
-    expect(text(await client.callTool({ name: 'lingolex_percorsi', arguments: { modulo: 'm1' } }))).toBe('Indica anche il percorso del modulo.');
-    expect(text(await client.callTool({ name: 'lingolex_percorsi', arguments: { percorso: 'p1', modulo: 'm9' } }))).toMatch(/^Modulo non trovato/);
-    expect(text(await client.callTool({ name: 'lingolex_percorsi', arguments: { percorso: 'p9' } }))).toMatch(/^Percorso non trovato/);
+    expect(text(await client.callTool({ name: 'lexcraft_percorsi', arguments: { modulo: 'm1' } }))).toBe('Indica anche il percorso del modulo.');
+    expect(text(await client.callTool({ name: 'lexcraft_percorsi', arguments: { percorso: 'p1', modulo: 'm9' } }))).toMatch(/^Modulo non trovato/);
+    expect(text(await client.callTool({ name: 'lexcraft_percorsi', arguments: { percorso: 'p9' } }))).toMatch(/^Percorso non trovato/);
     await client.close();
   });
 });
 
-describe('lingolex_salva_card with a module', () => {
+describe('lexcraft_salva_card with a module', () => {
   it('sends the module and each card’s competences, on a token for cards and courses', async () => {
     const client = await connect();
-    const result = await client.callTool({ name: 'lingolex_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } });
+    const result = await client.callTool({ name: 'lexcraft_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } });
     expect(result.isError).toBeFalsy();
     expect(posts()).toMatchObject([{ path: '/lingo/cards', body: { moduloId: 'm1', cards: [{ ...CARD, competenze: ['C1'] }] } }]);
     expect(env.stub.exchanges.map((e) => e.scope)).toEqual(['lingo:cards:write lingo:courses:write']);
@@ -348,7 +348,7 @@ describe('lingolex_salva_card with a module', () => {
 
   it('without a module sends neither, on the cards’ scope alone', async () => {
     const client = await connect('cardsOnly');
-    await client.callTool({ name: 'lingolex_salva_card', arguments: { schede: [CARD] } });
+    await client.callTool({ name: 'lexcraft_salva_card', arguments: { schede: [CARD] } });
     expect(posts()[0].body).toEqual({ cards: [CARD] });
     expect(env.stub.exchanges.map((e) => e.scope)).toEqual(['lingo:cards:write']);
     await client.close();
@@ -357,7 +357,7 @@ describe('lingolex_salva_card with a module', () => {
   it('asks a token without the courses’ write scope to sign in again when a module is named', async () => {
     const response = await rpc(
       env.mcpUrl,
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lingolex_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lexcraft_salva_card', arguments: { modulo: 'm1', schede: [{ ...CARD, competenze: ['C1'] }] } } },
       { authorization: 'Bearer cardsOnly' },
     );
     expect(response.status).toBe(403);

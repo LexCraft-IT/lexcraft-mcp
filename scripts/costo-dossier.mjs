@@ -6,7 +6,7 @@
  *
  *   - «prima»: create, then add the norms in batches of at most 50, then the decisions in batches of
  *     at most 10, then one note per call (the way the tools were used before D8 S1);
- *   - «dopo»: one omnilex_crea_dossier call with the list and the notes.
+ *   - «dopo»: one lexcraft_crea_dossier call with the list and the notes.
  *
  * Both run on the code checked out, so both read today's definitions: the «prima» of a pull request
  * is this script run on the base branch (it reads either answer of the creation and either form of
@@ -134,7 +134,7 @@ export async function measure(path, theCase = CASE) {
     };
 
     if (path === 'dopo') {
-      await call('omnilex_crea_dossier', {
+      await call('lexcraft_crea_dossier', {
         nome: theCase.nome,
         ...(theCase.riferimenti.length ? { riferimenti: theCase.riferimenti } : {}),
         ...(theCase.sentenze.length ? { sentenze: theCase.sentenze } : {}),
@@ -142,21 +142,21 @@ export async function measure(path, theCase = CASE) {
       });
     } else {
       // The creation's answer: `{ dossier: { id } }` since D8 S1, `{ id }` before.
-      const created = await call('omnilex_crea_dossier', { nome: theCase.nome });
+      const created = await call('lexcraft_crea_dossier', { nome: theCase.nome });
       const dossierId = created.dossier?.id ?? created.id;
       const itemIds = new Map();
       for (const batch of chunks(theCase.riferimenti, 50)) {
-        const added = await call('omnilex_aggiungi_norme_dossier', { dossier: dossierId, riferimenti: batch });
+        const added = await call('lexcraft_aggiungi_norme_dossier', { dossier: dossierId, riferimenti: batch });
         for (const esito of added?.esiti ?? []) if (esito.itemId) itemIds.set(esito.reference, esito.itemId);
       }
-      for (const batch of chunks(theCase.sentenze, 10)) await call('omnilex_aggiungi_sentenze_dossier', { dossier: dossierId, sentenze: batch });
+      for (const batch of chunks(theCase.sentenze, 10)) await call('lexcraft_aggiungi_sentenze_dossier', { dossier: dossierId, sentenze: batch });
       // One note per call, its article by the id the norms' answer gave; a note on a norm that did not enter is left out.
-      const noteTool = tools.find((t) => t.name === 'omnilex_aggiungi_nota_dossier');
+      const noteTool = tools.find((t) => t.name === 'lexcraft_aggiungi_nota_dossier');
       const takesList = Boolean(noteTool?.inputSchema?.properties?.note);
       for (const { testo, voce } of theCase.note) {
         if (voce && !itemIds.has(voce)) continue;
         const one = { testo, ...(voce ? { voce: itemIds.get(voce) } : {}) };
-        await call('omnilex_aggiungi_nota_dossier', takesList ? { dossier: dossierId, note: [one] } : { dossier: dossierId, ...one });
+        await call('lexcraft_aggiungi_nota_dossier', takesList ? { dossier: dossierId, note: [one] } : { dossier: dossierId, ...one });
       }
     }
     cost.total = cost.definitions + cost.instructions + cost.arguments + cost.answers;

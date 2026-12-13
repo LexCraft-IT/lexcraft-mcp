@@ -144,7 +144,9 @@ export async function startStubs() {
     const override = await stub.apiOverride?.(req.method, path, req.body);
     if (override === 'drop') return void req.socket.destroy();
     if (override) return void res.status(override[0]).json(override[1]);
-    if (req.method === 'GET' && path === '/dossiers') return void res.json(stub.dossiers);
+    // A seeded dossier with no kind is a study dossier: LexCraft (web) sees no other (T170). A test that wants a practice
+    // says `kind: 'lavoro'`.
+    if (req.method === 'GET' && path === '/dossiers') return void res.json(stub.dossiers.map((d) => ({ kind: 'studio', ...d })));
     if (req.method === 'POST' && path === '/dossiers') {
       const created = { id: `d${stub.dossiers.length + 1}`, name: req.body.name, kind: req.body.kind, items: [] };
       stub.dossiers.push(created);

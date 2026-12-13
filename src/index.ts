@@ -4,7 +4,7 @@ import { createApp } from './server.js';
 const config = readConfig();
 const app = createApp(config);
 const server = app.listen(config.port, config.host, () => {
-  console.info(`[mcp] VisuaLex MCP server on http://${config.host}:${config.port} — resource ${config.resource}`);
+  console.info(`[mcp] LexCraft (web) MCP server on http://${config.host}:${config.port} — resource ${config.resource}`);
 });
 
 // Idle sessions close after 30 minutes (src/legacy/sessions.ts); checked every minute.

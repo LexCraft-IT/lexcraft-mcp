@@ -15,8 +15,12 @@ describe('the confirmations, the dossier tools and the instructions: the words a
   const code = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
     .split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line));
 
-  it.each(['confirm.ts', 'tools/dossier.ts'])('%s names LexCraft, never VisuaLex', (file) => {
-    expect(code(file).filter((line) => line.includes('VisuaLex'))).toEqual([]);
+  // Every file whose words reach a client (T170): tool names, descriptions, errors, the server's identity.
+  const FILES = ['build.ts', 'server.ts', 'confirm.ts', 'confirmation.ts', 'exchange.ts', 'errors.ts', 'local/server.ts', 'local/tools.ts',
+    'local/main.ts', 'tools/dossier.ts', 'tools/cards.ts', 'tools/courses.ts', 'tools/glosses.ts', 'tools/rassegne.ts',
+    'tools/traces.ts'];
+  it.each(FILES)('%s names LexCraft, never VisuaLex, visualex or an old prefix', (file) => {
+    expect(code(file).filter((line) => /VisuaLex|'visualex|omnilex_|lingolex_|lexcraft-work/.test(line))).toEqual([]);
   });
 
   it('the server instructions say LexCraft', async () => {

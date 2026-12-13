@@ -6,7 +6,7 @@ import { NoAnswer, ToolError, formatRenewal } from './errors.js';
 /** What each daily counter of the API counts, as the 429 message names it (apps/server, middleware/delegated.ts). */
 const QUOTA_WORDS: Record<string, string> = {
   points: 'operazioni',
-  dossier_create: 'pratiche create',
+  dossier_create: 'dossier creati',
   note: 'note scritte',
   trash: 'eliminazioni',
   card: 'schede create',
@@ -99,7 +99,7 @@ export async function callApi<T>(
       if (init.forbiddenSays && typeof body.detail === 'string') throw new ToolError(body.detail);
       throw new ToolError('LexCraft non consente questa operazione alle applicazioni collegate.');
     case 404:
-      throw new ToolError(init.notFound ?? 'Non trovato: la pratica non esiste o non è tua.');
+      throw new ToolError(init.notFound ?? 'Non trovato: il dossier non esiste o non è tuo.');
     case 429: {
       const renewal = formatRenewal(typeof body.resetsAt === 'string' ? body.resetsAt : null);
       const what = typeof body.quota === 'string' ? QUOTA_WORDS[body.quota] ?? 'operazioni' : 'operazioni';
@@ -113,7 +113,7 @@ export async function callApi<T>(
       // The data changed under the call (a dossier edited while the user confirmed): the server says what.
       {
         const detail = typeof body.detail === 'string' ? body.detail : 'I dati sono cambiati nel frattempo.';
-        // Something only the user can do in VisuaLex first (a declaration to accept, Percorsi §3): the server's detail
+        // Something only the user can do in LexCraft first (a declaration to accept, Percorsi §3): the server's detail
         // names the page in words; its `link` is a path of the web app, which the MCP cannot make into an address.
         if (typeof body.link === 'string') throw new ToolError(`${detail} Riprova dopo che l’utente l’ha fatto.`);
         if (init.conflictIsState) throw new ToolError(detail);

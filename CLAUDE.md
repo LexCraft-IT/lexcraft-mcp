@@ -42,8 +42,12 @@ sessions, deletion into the trash, cards) and
 confirmation over two calls); plans beside them in
 `docs/superpowers/plans/`.
 
-VisuaLex's MCP server: the dossier and LingoLex card tools for an application a user connected
-(Claude Code, LibreLex). A Node/TypeScript process of its own (decision D-037):
+LexCraft's two MCP servers, one package (T170, lexcraft-core's `docs/superpowers/specs/2026-12-13-mcp-web-app-design.md`):
+**LexCraft (web)** (`lexcraft-web`, this entry, online, OAuth): the user's study dossiers and Learn's cards, courses and
+traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices. Every name
+a client reads says LexCraft: the servers, `resource_name`, the tools' `lexcraft_` prefix (`work_` in the app), their
+descriptions and errors (`tests/exchange.names.test.ts`); the code and the repository keep their old names. No aliases
+for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScript process of its own (decision D-037):
 **no database, no Prisma**, never the Python API. Everything goes through
 `apps/server`.
 
@@ -87,7 +91,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   Bump them in a task of their own. The suite runs the tool tests twice (`vitest.config.mts`): as a 2025 client
   and as a client pinned to 2026-07-28 (`eraOptions` in `tests/stubs.ts`); a tool must answer the same on both.
   The `instructions` (`SERVER_INSTRUCTIONS` in `src/build.ts`, under 600
-  characters) say what the server is for, that a dossier is one `omnilex_crea_dossier` call
+  characters) say what the server is for, that a dossier is one `lexcraft_crea_dossier` call
   with the norms and decisions in words and the notes, without checking the
   references with other tools first (VisuaLex checks them at the source), and that
   reading sources outside a dossier is another server's job — so a client with
@@ -101,7 +105,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   the protected resource metadata (RFC 9728,
   `/.well-known/oauth-protected-resource/mcp`). A tool whose scope the token
   lacks: 403 `insufficient_scope` (`TOOL_SCOPES` in `src/tools/dossier.ts`,
-  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`, `TRACE_TOOL_SCOPES`; `lingolex_salva_card`
+  `CARD_TOOL_SCOPES` in `src/tools/cards.ts`, `GLOSS_TOOL_SCOPES`, `COURSE_TOOL_SCOPES`, `TRACE_TOOL_SCOPES`; `lexcraft_salva_card`
   with a `modulo` also needs `lingo:courses:write`),
   decided before the request reaches the tools. A client signing in asks for every scope but `content:delete`
   (`ALL_SCOPES` in `src/server.ts`), the courses' two and `lingo:traces:read` included whether or not their switch is on.
@@ -116,8 +120,8 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   `norm` entry, which every tool names by the server's `citation` («considerando 26, reg. (UE) 2016/679»), as an
   article; reading or glossing its text passes on the server's refusal, and adding one by reference is refused by
   the server. No code here reads the recital's field.
-- **Tools** (`src/tools/dossier.ts`) — `omnilex_elenca_dossier`,
-  `omnilex_leggi_dossier`, `omnilex_crea_dossier` (D8 S1, spec
+- **Tools** (`src/tools/dossier.ts`) — `lexcraft_elenca_dossier`,
+  `lexcraft_leggi_dossier`, `lexcraft_crea_dossier` (D8 S1, spec
   `docs/superpowers/specs/2026-10-29-d8-dossier-one-call-design.md`: a dossier and, in the same call, optional
   `riferimenti` [≤50], `sentenze` [≤10] and `note` [≤10] `{ testo, voce? }`, `voce` being one of the call's
   `riferimenti` written the same, checked before anything is created; it calls the existing routes in order — `POST
@@ -131,7 +135,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   second dossier): a step refused whole goes in `errore` and the others still run. A route that gave **no answer**
   (`NoAnswer` in `src/errors.ts`: the request failed or timed out, or a gateway answered 502/504; the norms route has no
   overall ceiling and may still be writing) has its rows reported neither in nor out: `errore` says the dossier exists,
-  its entries may still be landing, to check it with `omnilex_leggi_dossier` and not to create it again, and a note on
+  its entries may still be landing, to check it with `lexcraft_leggi_dossier` and not to create it again, and a note on
   one of those norms is left out with the same words. Every answer that carries `errore` also carries `in_sospeso`,
   the steps left without an answer in the order they ran — `[]`, `["norme"]`, `["sentenze"]` or both —, so that a
   client reading the answer as data (mcp-legal-it's citation check, which subtracts `non_entrate[].riga` from its list)
@@ -141,33 +145,30 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   the SDK's client waits 60 s by default, a decisions step up to 100 s, and a client that restarts its wait on progress
   then does not give up and retry. A cancelled call stops the steps not yet begun, and its log line says
   `outcome=cancelled`),
-  `omnilex_aggiungi_norme_dossier` (1–50 references in free text, resolved and
+  `lexcraft_aggiungi_norme_dossier` (1–50 references in free text, resolved and
   checked by `apps/server`; while `GET /features` says `articleParts: true`, the switch `article_parts`, its
   description says a reference with a comma adds the part of a split article that holds it, G-387 (a)),
-  `omnilex_aggiungi_sentenze_dossier` (1–10 court decisions in
+  `lexcraft_aggiungi_sentenze_dossier` (1–10 court decisions in
   words, read and confirmed at their source by `apps/server`'s `POST /dossiers/:id/decisions`;
   the Cassazione, the Corte costituzionale, the Court of Justice and the General Court of the
   Union (by their case), the Consiglio di Stato, the C.G.A.R.S. and the TAR (by kind, and a TAR by
   its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); the measures of two authorities too, the Garante privacy and CONSOB, which the server stores as `provvedimento` entries (one tool for decisions and measures, the owner's decision of 13 October 2026; core design `docs/superpowers/specs/2026-12-12-authorities-soft-law-design.md` §7), a document of an authority with no register number being answered `not_storable`; a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
   description tells the model not to fall back to a note; design
   `docs/superpowers/specs/2026-10-12-decisions-mcp-and-eu-courts-design.md` §2; the server's `candidates` is left out of
-  its answer, `detail` names them), `omnilex_aggiungi_nota_dossier` (`note`, 1–10
+  its answer, `detail` names them), `lexcraft_aggiungi_nota_dossier` (`note`, 1–10
   notes up to 4,000 characters each, in simple Markdown (D4: bold, `##` titles, `-`/`1.` lists, no HTML; the web draws
   an application's note so, `NoteText`), in a dossier or about one of its articles with
   `voce`, the entry's id; one request per note, one refused and the others go on, answered `{ entrate: [{ nota, id,
   nota_su }], non_entrate?: [{ nota, motivo }] }`, and an error when every note was refused for the same reason;
-  the single `testo`/`voce` form is gone (D8 S1); add-only), `omnilex_stato_account`; and the case's three
-  (`src/tools/pratica.ts`, LC56, listed right after them, always): `omnilex_leggi_pratica` (one call, as text: the
-  lawyer's instructions for Claude first, then sources, notes [their text under `dossier:text`, as
-  `omnilex_leggi_dossier`] and the act files with their ids and versions; `GET /dossiers` and `…/contesto`),
-  `omnilex_leggi_file_pratica` (`dossier:text`: a file's extracted text, a part at a time, or why there is none) and
-  `omnilex_deposita_atto` (`dossier:write`: text or simple Markdown made a DOCX by the server, new or, with
-  `versione_di`, a new version beside the original). No tool writes the instructions. A dossier has a kind, `tipo` in the tools:
-  `omnilex_crea_dossier` takes `lavoro` (a practice, the default) or `studio` (a topic
-  studied), and `omnilex_elenca_dossier` / `omnilex_leggi_dossier` say it (an older server's
-  answer without one reads as `lavoro`). No tool publishes to the Forum: publishing makes data
+  the single `testo`/`voce` form is gone (D8 S1); add-only), `lexcraft_stato_account`. **Study dossiers only** (T170,
+  G-775): every dossier tool sees the user's dossiers of kind `studio` and no other (`studyDossiers`); a practice (kind
+  `lavoro`, or none from the server) is never listed, found, read, enriched or deleted from here, and a refusal says the
+  practices are LexCraft (app)'s. `lexcraft_crea_dossier` takes no kind: it creates `studio`. The case's three tools
+  (reading a practice, its files, depositing an act) left this server with the practices; they come back in the app's
+  entry.
+  No tool publishes to the Forum: publishing makes data
   public and stays a human act, with the preview and the privacy check in front of the user
-  (owner, 14 October 2026, question 189). `omnilex_leggi_dossier` says which
+  (owner, 14 October 2026, question 189). `lexcraft_leggi_dossier` says which
   entries a connected application added (`aggiunta_da`, from the server's
   `created_by`) and which article a note is about (`nota_su`). Only when the caller's token holds `dossier:text`
   («Leggere i testi», whose consent words name «le tue note» since G-381 (b), owners, 29 October 2026, and the acts of a case since LC56, version 2) it also gives each
@@ -184,10 +185,10 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   text, compact: indenting cost a quarter more tokens), never instructions to the model. The tools list
   keeps registration order, on both legs. A dossier named by a wrong name is never
   guessed: the refusal lists the user's dossiers (at most 20, id and name as JSON, never prose: a name may come from another user's environment), so the model
-  retries without calling `omnilex_elenca_dossier` first. The text of a norm or a decision leaves only through
-  `omnilex_leggi_testo_voce` (below; owners' decision G2, 25 October 2026), the text of a note only under `dossier:text`.
+  retries without calling `lexcraft_elenca_dossier` first. The text of a norm or a decision leaves only through
+  `lexcraft_leggi_testo_voce` (below; owners' decision G2, 25 October 2026), the text of a note only under `dossier:text`.
   **No tool updates or moves; two tools delete, into the trash**:
-  `omnilex_elimina_dossier` and `omnilex_elimina_voci_dossier` (1–50 entries).
+  `lexcraft_elimina_dossier` and `lexcraft_elimina_voci_dossier` (1–50 entries).
   Each needs the connection's `content:delete` (read live by `apps/server`;
   without it the tool says where to switch it on) and a client that said it can show a form, fixes its targets,
   then asks the user with a form built from stored data only (`src/confirm.ts`, the texts); only Accept with the
@@ -223,37 +224,37 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   «» and is cut at 60 characters. A whole dossier's dialog also says how many planner tasks go
   with it («con 3 voci e 3 compiti», from the server's `task_count`; never their titles, which may
   name a client), and that number travels with the move as `taskCount`, so a dossier that gained or
-  lost a task meanwhile is a 409 (owner, 20 October 2026). `lingolex_elimina_card` is the third destructive tool
+  lost a task meanwhile is a 409 (owner, 20 October 2026). `lexcraft_elimina_card` is the third destructive tool
   (below); `tests/tools.test.ts` fails if any other tool becomes destructive. Adding a tool means adding its route to `apps/server`'s
   `oauth/delegatedRoutes.ts`, which is a security decision.
 - **An entry's text and the glosses** (`src/tools/glosses.ts`; D7b, spec
   `docs/superpowers/specs/2026-10-23-mcp-next-tools-design.md` §8; D8,
-  `docs/superpowers/specs/2026-10-29-d8-glosses-design.md`) — `omnilex_leggi_testo_voce` (an entry's text in parts, as
+  `docs/superpowers/specs/2026-10-29-d8-glosses-design.md`) — `lexcraft_leggi_testo_voce` (an entry's text in parts, as
   VisuaLex shows it, and the glosses this application proposed still to validate; for a norm, the server adds
   Normattiva's update notes after `testo`, on every part, as `note_aggiornamento` (absent when the text already holds
   them, as for the codes), and `avviso_note` when some could not be read — never inside the text, G-386; `avviso_testo_parziale` when the
   text is one part of an article Normattiva splits, G-387, naming the part served for one stored as an entry; scope
   `dossier:text`; its `parte` is still the page number), **always
-  listed**: it is how an application quotes an entry verbatim (G-372). `omnilex_glossa_voce` (an optional general gloss
+  listed**: it is how an application quotes an entry verbatim (G-372). `lexcraft_glossa_voce` (an optional general gloss
   up to 4,000 characters, which becomes a note about the entry through `POST /dossiers/:id/notes`, and 1–10 glosses on
   passages `{ testo 15–2000, nota ≤ 1500, prima?, dopo? }`, no colour; the passages first, so a call refused whole writes
   no general gloss; one outcome per row, no text; one exchanged token with `dossier:write dossier:text`, then one with
   `dossier:write` for the general gloss) is listed only when `apps/server`'s public `GET /features` says
   `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked through `src/features.ts` (a 2025 session once, at its start; the new leg once a minute at most; closed when it cannot say). No tool proposes
-  coloured passages any more: `omnilex_evidenzia_passaggi_dossier` is gone (D8, owners, 29 October 2026), highlighting
+  coloured passages any more: `lexcraft_evidenzia_passaggi_dossier` is gone (D8, owners, 29 October 2026), highlighting
   is the user's gesture. No tool confirms, validates, edits or removes a gloss: the user does, in VisuaLex. A
   connection made before `dossier:text` existed is asked to sign in again for it (the step-up challenge).
 - **LingoLex cards** (`src/tools/cards.ts`; second-round spec §6) —
-  `lingolex_schema_card` (the card's shape and the anchoring rules, as text),
-  `lingolex_salva_card` (1–10 cards, always the user's drafts; anchors as
+  `lexcraft_schema_card` (the card's shape and the anchoring rules, as text),
+  `lexcraft_salva_card` (1–10 cards, always the user's drafts; anchors as
   references in words, which `apps/server` resolves and anchors with the
   official URN and the AKN fingerprint — the model never handles a hash),
-  `lingolex_le_mie_card` (a light list, 50 a page: id, subject, institute, kind, state,
+  `lexcraft_le_mie_card` (a light list, 50 a page: id, subject, institute, kind, state,
   the question's first 160 characters, the anchors in words, the date — never the answer
   or the explanation; whole cards ran to tens of thousands of tokens a page),
-  `lingolex_leggi_card` (1–10 cards whole, by id, through the same `GET /lingo/cards/:id`
+  `lexcraft_leggi_card` (1–10 cards whole, by id, through the same `GET /lingo/cards/:id`
   the deletion reads; a tool of its own rather than a parameter, so each answer has one
-  shape and the list's filters mean what they say), and `lingolex_elimina_card` (1–10 of the user's own
+  shape and the list's filters mean what they say), and `lexcraft_elimina_card` (1–10 of the user's own
   drafts or archived cards, refused before asking for a card the community has
   taken up; confirmed and moved to the trash like the dossier deletions). In
   the card dialog a card is named only by what the server set — its subject,
@@ -263,20 +264,20 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   `docs/superpowers/specs/2026-10-23-gymnasium-courses-design.md` §9, M1, over S1's routes `/lingo/corsi`) —
   listed only while `apps/server`'s `GET /features` says `lingoCourses: true` (the switch `lingo_courses`, asked
   with the glosses' by `src/features.ts`, closed when it cannot say); off, neither the tools
-  nor `lingolex_salva_card`'s `modulo` and `competenze` nor the courses' rules in `lingolex_schema_card` are listed.
+  nor `lexcraft_salva_card`'s `modulo` and `competenze` nor the courses' rules in `lexcraft_schema_card` are listed.
   Scopes `lingo:courses:read` and `lingo:courses:write` on the one consent (G-379: no group of their own until
-  #318's groups). `lingolex_crea_percorso` (title, subject, planned modules, competences as plain strings — the server
+  #318's groups). `lexcraft_crea_percorso` (title, subject, planned modules, competences as plain strings — the server
   gives C1, C2… —, the study dossier by id or exact name; until the user accepts the declaration `MATERIALE_STUDIO`
-  the server's 409 names the page in words, and the error says to retry once the user has), `lingolex_aggiungi_modulo`
-  (a module whole, lesson and verification, the body S1 takes) and `lingolex_aggiungi_esame` write. Their other 409s,
+  the server's 409 names the page in words, and the error says to retry once the user has), `lexcraft_aggiungi_modulo`
+  (a module whole, lesson and verification, the body S1 takes) and `lexcraft_aggiungi_esame` write. Their other 409s,
   and a course card's past its module's limit, are rules of the course's state, passed on as the server words them,
   never with «Riprova» (`conflictIsState` in `callApi`); a write that got no answer says to check with
-  `lingolex_percorsi` before writing again, since a retry could make a second course or module; `lingolex_percorsi`
+  `lexcraft_percorsi` before writing again, since a retry could make a second course or module; `lexcraft_percorsi`
   reads: the list, or one course without its lessons and items (`GET /struttura`, outlined here: a course of 40
   modules runs to millions of characters), each flag with its module and question, or with `modulo` that module
   whole with its flags and judgement. The input schemas carry the shape only: the limits and the rules (the
   lesson's Markdown subset, citations as entries of the course's dossier, the shares of application questions)
-  are in `lingolex_schema_card`'s text and the server checks them all, naming the part. A module's `blocchi`,
+  are in `lexcraft_schema_card`'s text and the server checks them all, naming the part. A module's `blocchi`,
   `quiz` and `aperta`, and an exam's `domande` and `aperta`, are not even shaped in the definitions (G-391): they
   are plain objects there (`z.looseObject({})`), their shape is in the schema text, and the handlers check them
   against `MODULE_PARTS` and `EXAM_PARTS` with the SDK's words before anything is sent. They are the server's only
@@ -289,17 +290,17 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
 - **Exam traces** (`src/tools/traces.ts`; spec `docs/superpowers/specs/2026-12-03-learn-exam-traces-design.md` in
   lexcraft-core, part 1a) — listed only while `apps/server`'s `GET /features` says `lingoTraces: true` (the switch
   `lingo_traces`, asked with the others by `src/features.ts`, closed when it cannot say); scope
-  `lingo:traces:read`, read-only, no tool writes. `lingolex_tracce` (the bank, 20 a page, filters `materia`, `prova`,
-  `atto`, mapped to the core's enum names; `GET /lingo/simulazioni/tracce`), `lingolex_leggi_traccia` (origin,
+  `lingo:traces:read`, read-only, no tool writes. `lexcraft_tracce` (the bank, 20 a page, filters `materia`, `prova`,
+  `atto`, mapped to the core's enum names; `GET /lingo/simulazioni/tracce`), `lexcraft_leggi_traccia` (origin,
   the real test's conditions as the core states them with their source, the text quoted as data; never the key;
-  it tells the model not to help write the essay during a simulation unless asked) and `lingolex_correggi_traccia`
+  it tells the model not to help write the essay during a simulation unless asked) and `lexcraft_correggi_traccia`
   (`…/tracce/:id/correzione`, delegated callers only: the core's guide first and unquoted, then origin, trace and
   key, each quoted as data; a trace with no key says so in words). The tool takes only the trace's id: the
   essay stays in the conversation and never reaches this server. This server holds no legal fact of its own: the
   guide, the origin labels, the duration and the admitted texts all come from the core.
 - **The Massimario's volumes** (`src/tools/rassegne.ts`; lexcraft-core's design
   `docs/superpowers/specs/2026-12-12-massimario-volumes-design.md` §8; G-749, the owner on 12 December 2026: «Subito») —
-  `omnilex_leggi_volumi_massimario`, read-only, behind no switch, registered last so the earlier order does not move.
+  `lexcraft_leggi_volumi_massimario`, read-only, behind no switch, registered last so the earlier order does not move.
   No argument: the volumes; `volume`: its index, each section with its number; `volume` and `sezione`: the chapter that
   holds that section, `PASSAGES_PER_PAGE` (20) passages a `pagina`, each with the articles (words and URN) and the
   decisions it cites, the section's link to the portal, and at the chapter's end the units before and after. Through
