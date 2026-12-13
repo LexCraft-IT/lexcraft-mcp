@@ -65,7 +65,7 @@ describe('the two legs', () => {
     expect(client.getNegotiatedProtocolVersion()).toBe(REVISION);
     expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
     expect((await client.listTools()).tools.length).toBeGreaterThan(10);
-    const status = await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} });
+    const status = await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
     expect(status.isError).toBeFalsy();
     expect(transport.sessionId).toBeUndefined();
     expect(env.store.size()).toBe(0);
@@ -146,11 +146,11 @@ describe('what the new leg publishes', () => {
 
   it('lists a switched tool only while the API says it is on', async () => {
     const names = async () => ((await rpcBody(await modern('tools/list'))).result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
-    expect(await names()).not.toContain('lingolex_tracce');
+    expect(await names()).not.toContain('lexcraft_tracce');
     env.stub.features = { lingoTraces: true };
-    expect(await names()).toContain('lingolex_tracce');
+    expect(await names()).toContain('lexcraft_tracce');
     env.stub.features = 'down';
-    expect(await names()).not.toContain('lingolex_tracce');
+    expect(await names()).not.toContain('lexcraft_tracce');
   });
 });
 
@@ -204,17 +204,17 @@ describe('authentication, the same on both legs', () => {
 
   it('a revoked connection stops at the next request', async () => {
     const { client } = await connect(true);
-    expect((await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} })).isError).toBeFalsy();
+    expect((await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} })).isError).toBeFalsy();
     env.stub.tokens.good = { active: false };
     // A call, not the list: the client keeps the list for as long as its `ttlMs` says and would not ask.
-    await expect(client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} })).rejects.toThrow();
+    await expect(client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} })).rejects.toThrow();
     const response = await modern('tools/list');
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('error="invalid_token"');
   });
 
   it('a tool whose scope the token lacks is a 403 with the step-up challenge, before any tool runs', async () => {
-    const call = { name: 'omnilex_crea_dossier', arguments: { nome: 'Prova' } };
+    const call = { name: 'lexcraft_crea_dossier', arguments: { nome: 'Prova' } };
     const onNew = await modern('tools/call', call, {}, 'readonly');
     const session = (await legacy(initialize, {}, 'readonly')).headers.get('mcp-session-id')!;
     const onOld = await legacy({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: call }, { 'mcp-session-id': session }, 'readonly');

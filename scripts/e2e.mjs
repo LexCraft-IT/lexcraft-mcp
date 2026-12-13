@@ -30,7 +30,7 @@ if (REVISION && REVISION !== '2026-07-28') {
 }
 
 if (!EMAIL || !PASSWORD) {
-  console.error('E2E_EMAIL and E2E_PASSWORD are required (an active VisuaLex user).');
+  console.error('E2E_EMAIL and E2E_PASSWORD are required (an active LexCraft user).');
   process.exit(2);
 }
 
@@ -65,7 +65,7 @@ const registration = await json(
   await fetch(as.registration_endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ client_name: 'VisuaLex e2e', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' }),
+    body: JSON.stringify({ client_name: 'LexCraft e2e', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' }),
   }),
 );
 must('registered as a public client, without a secret', registration.client_id && registration.token_endpoint_auth_method === 'none' && !registration.client_secret);
@@ -90,7 +90,7 @@ const login = await json(await fetch(`${VISUALEX}/api/auth/login`, { method: 'PO
 must('user session', typeof login.access_token === 'string');
 const session = { authorization: `Bearer ${login.access_token}`, 'content-type': 'application/json' };
 const shown = await json(await fetch(`${VISUALEX}/api/oauth/requests/${requestId}`, { headers: session }));
-check('the consent page reads the request', shown.client?.name === 'VisuaLex e2e' && shown.client?.registeredAutomatically === true);
+check('the consent page reads the request', shown.client?.name === 'LexCraft e2e' && shown.client?.registeredAutomatically === true);
 const decision = await json(await fetch(`${VISUALEX}/api/oauth/requests/${requestId}/decision`, { method: 'POST', headers: session, body: JSON.stringify({ approve: true }) }));
 const callback = new URL(decision.redirectTo);
 must('the decision returns to the client with code, state and iss', callback.searchParams.get('code') && callback.searchParams.get('state') === state && callback.searchParams.get('iss') === as.issuer);
@@ -106,7 +106,7 @@ let answer = { action: 'decline' };
 const asked = [];
 const connect = async (token) => {
   const client = new Client(
-    { name: 'visualex-e2e', version: '1.0.0' },
+    { name: 'lexcraft-e2e', version: '1.0.0' },
     { capabilities: { elicitation: { form: {} } }, ...(REVISION ? { versionNegotiation: { mode: { pin: REVISION } } } : {}) },
   );
   client.setRequestHandler('elicitation/create', async (request) => {
@@ -126,37 +126,36 @@ const call = async (client, name, args = {}) => {
 let client = await connect(tokens.access_token);
 const { tools } = await client.listTools();
 const destructive = tools.filter((t) => t.annotations?.destructiveHint !== false).map((t) => t.name).sort().join(', ');
-// Eighteen always (the entry's text and the practice's three: omnilex_leggi_pratica, omnilex_leggi_file_pratica,
-// omnilex_deposita_atto), one more with the glosses on, four more with the courses (Percorsi) on, three more with the
-// exam traces on.
+// Sixteen always (the dossiers' nine, the cards' five, the entry's text, the Massimario's volumes; the practice's tools are LexCraft (app)'s, T170),
+// one more with the glosses on, four more with the courses (Percorsi) on, three more with the exam traces on.
 const has = (name) => tools.some((t) => t.name === name);
-const expected = 18 + (has('omnilex_glossa_voce') ? 1 : 0) + (has('lingolex_percorsi') ? 4 : 0) + (has('lingolex_tracce') ? 3 : 0);
-check(`${expected} tools, only the three deletions destructive`, tools.length === expected && destructive === 'lingolex_elimina_card, omnilex_elimina_dossier, omnilex_elimina_voci_dossier', destructive);
+const expected = 16 + (has('lexcraft_glossa_voce') ? 1 : 0) + (has('lexcraft_percorsi') ? 4 : 0) + (has('lexcraft_tracce') ? 3 : 0);
+check(`${expected} tools, only the three deletions destructive`, tools.length === expected && destructive === 'lexcraft_elimina_card, lexcraft_elimina_dossier, lexcraft_elimina_voci_dossier', destructive);
 const name = `E2E MCP ${new Date().toISOString().slice(0, 19)}`;
-const created = await call(client, 'omnilex_crea_dossier', { nome: name });
-must('omnilex_crea_dossier', !created.isError && created.data?.dossier?.id, created.isError ? created.text : name);
-const added = await call(client, 'omnilex_aggiungi_norme_dossier', { dossier: name, riferimenti: ['art. 2043 c.c.', 'art 2059 cc', 'art. 99999 c.c.'] });
+const created = await call(client, 'lexcraft_crea_dossier', { nome: name });
+must('lexcraft_crea_dossier', !created.isError && created.data?.dossier?.id, created.isError ? created.text : name);
+const added = await call(client, 'lexcraft_aggiungi_norme_dossier', { dossier: name, riferimenti: ['art. 2043 c.c.', 'art 2059 cc', 'art. 99999 c.c.'] });
 const outcomes = added.data?.esiti?.map((e) => e.outcome) ?? [];
-check('omnilex_aggiungi_norme_dossier: two added, the made-up one refused', JSON.stringify(outcomes) === JSON.stringify(['added', 'added', 'does_not_exist']), added.isError ? added.text : outcomes.join(', '));
-const read = await call(client, 'omnilex_leggi_dossier', { dossier: created.data.dossier.id });
-check('omnilex_leggi_dossier: the two articles, no text', read.data?.voci?.length === 2 && !read.text.includes('article_text'), read.data?.voci?.map((v) => v.riferimento).join('; '));
+check('lexcraft_aggiungi_norme_dossier: two added, the made-up one refused', JSON.stringify(outcomes) === JSON.stringify(['added', 'added', 'does_not_exist']), added.isError ? added.text : outcomes.join(', '));
+const read = await call(client, 'lexcraft_leggi_dossier', { dossier: created.data.dossier.id });
+check('lexcraft_leggi_dossier: the two articles, no text', read.data?.voci?.length === 2 && !read.text.includes('article_text'), read.data?.voci?.map((v) => v.riferimento).join('; '));
 const article = read.data?.voci?.[0];
-const note = await call(client, 'omnilex_aggiungi_nota_dossier', { dossier: created.data.dossier.id, note: [{ testo: 'Nota di prova sul danno ingiusto.', voce: article?.id }] });
-check('omnilex_aggiungi_nota_dossier: a note on the first article', !note.isError && note.data?.entrate?.[0]?.nota_su === article?.id, note.isError ? note.text : note.data?.entrate?.[0]?.id);
-const reread = await call(client, 'omnilex_leggi_dossier', { dossier: created.data.dossier.id });
+const note = await call(client, 'lexcraft_aggiungi_nota_dossier', { dossier: created.data.dossier.id, note: [{ testo: 'Nota di prova sul danno ingiusto.', voce: article?.id }] });
+check('lexcraft_aggiungi_nota_dossier: a note on the first article', !note.isError && note.data?.entrate?.[0]?.nota_su === article?.id, note.isError ? note.text : note.data?.entrate?.[0]?.id);
+const reread = await call(client, 'lexcraft_leggi_dossier', { dossier: created.data.dossier.id });
 const noteEntry = reread.data?.voci?.find((v) => v.tipo === 'note');
-check('the note reads as written by the application, about that article', noteEntry?.nota_su === article?.id && noteEntry?.aggiunta_da === 'VisuaLex e2e', `aggiunta_da ${noteEntry?.aggiunta_da}`);
-const fifty1 = await client.callTool({ name: 'omnilex_aggiungi_norme_dossier', arguments: { dossier: created.data.dossier.id, riferimenti: Array.from({ length: 51 }, (_, i) => `art. ${i + 1} c.c.`) } }).catch((e) => ({ isError: true, content: [{ text: String(e) }] }));
+check('the note reads as written by the application, about that article', noteEntry?.nota_su === article?.id && noteEntry?.aggiunta_da === 'LexCraft e2e', `aggiunta_da ${noteEntry?.aggiunta_da}`);
+const fifty1 = await client.callTool({ name: 'lexcraft_aggiungi_norme_dossier', arguments: { dossier: created.data.dossier.id, riferimenti: Array.from({ length: 51 }, (_, i) => `art. ${i + 1} c.c.`) } }).catch((e) => ({ isError: true, content: [{ text: String(e) }] }));
 check('51 references refused', Boolean(fifty1.isError));
 
 // D8 S1: the dossier in one call, the rows that did not enter answered as they were written.
-const oneCall = await call(client, 'omnilex_crea_dossier', {
+const oneCall = await call(client, 'lexcraft_crea_dossier', {
   nome: `${name} (una chiamata)`,
   riferimenti: ['art. 2043 c.c.', 'art. 99999 c.c.'],
   note: [{ testo: 'Nota sul dossier.' }, { testo: 'Nota sul danno ingiusto.', voce: 'art. 2043 c.c.' }],
 });
 check(
-  'omnilex_crea_dossier in one call: one norm and two notes in, the made-up article out as written',
+  'lexcraft_crea_dossier in one call: one norm and two notes in, the made-up article out as written',
   !oneCall.isError && JSON.stringify(oneCall.data?.entrate) === JSON.stringify({ norme: 1, sentenze: 0, note: 2 })
     && JSON.stringify(oneCall.data?.non_entrate) === JSON.stringify([{ riga: 'art. 99999 c.c.', motivo: 'inesistente' }]),
   oneCall.text,
@@ -165,56 +164,56 @@ const oneCallId = oneCall.data?.dossier?.id;
 
 // Deletion (second round): off until the user switches it on; then confirmed, into the trash, restorable.
 const grantsNow = await json(await fetch(`${VISUALEX}/api/oauth/grants`, { headers: session }));
-const grantNow = grantsNow.find?.((g) => g.clientName === 'VisuaLex e2e');
-const offAnswer = await call(client, 'omnilex_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
+const grantNow = grantsNow.find?.((g) => g.clientName === 'LexCraft e2e');
+const offAnswer = await call(client, 'lexcraft_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
 check('without the permission the deletion says where to turn it on', offAnswer.isError && offAnswer.text.includes('Applicazioni collegate'), offAnswer.text.slice(0, 60));
 const switched = await fetch(`${VISUALEX}/api/oauth/grants/${grantNow?.id}`, { method: 'PATCH', headers: session, body: JSON.stringify({ canDelete: true }) });
 check('the user switches deletion on in the settings', switched.status === 200);
 answer = { action: 'decline' };
 const askedBefore = asked.length;
-const declined = await call(client, 'omnilex_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
-const stillThere = await call(client, 'omnilex_leggi_dossier', { dossier: created.data.dossier.id });
+const declined = await call(client, 'lexcraft_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
+const stillThere = await call(client, 'lexcraft_leggi_dossier', { dossier: created.data.dossier.id });
 check(
   'the user is asked, and Decline deletes nothing',
   asked.length === askedBefore + 1 && !declined.isError && declined.data?.esito === 'annullata' && stillThere.data?.voci?.some((v) => v.id === article?.id),
   asked.at(-1)?.split('\n')[0],
 );
 answer = { action: 'accept', content: { conferma: true } };
-const accepted = await call(client, 'omnilex_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
+const accepted = await call(client, 'lexcraft_elimina_voci_dossier', { dossier: created.data.dossier.id, voci: [article?.id] });
 check('Accept moves the entry to the trash', accepted.data?.spostate_nel_cestino === 1, accepted.isError ? accepted.text : `fino al ${accepted.data?.ripristinabili_fino_al}`);
 const trash = await json(await fetch(`${VISUALEX}/api/trash`, { headers: session }));
 const entry = trash.find?.((t) => t.dossierId === created.data.dossier.id && t.kind === 'DOSSIER_ITEMS');
-check('the trash lists it, with its citation and the application that deleted it', entry?.items?.[0]?.citation === article?.riferimento && entry?.clientName === 'VisuaLex e2e', entry?.items?.[0]?.citation);
+check('the trash lists it, with its citation and the application that deleted it', entry?.items?.[0]?.citation === article?.riferimento && entry?.clientName === 'LexCraft e2e', entry?.items?.[0]?.citation);
 const restored = await fetch(`${VISUALEX}/api/trash/${entry?.id}/restore`, { method: 'POST', headers: session, body: '{}' });
-const back = await call(client, 'omnilex_leggi_dossier', { dossier: created.data.dossier.id });
-check('the user restores it from VisuaLex, with its note still about it', restored.status === 200 && back.data?.voci?.some((v) => v.id === article?.id) && back.data?.voci?.find((v) => v.tipo === 'note')?.nota_su === article?.id);
+const back = await call(client, 'lexcraft_leggi_dossier', { dossier: created.data.dossier.id });
+check('the user restores it from LexCraft, with its note still about it', restored.status === 200 && back.data?.voci?.some((v) => v.id === article?.id) && back.data?.voci?.find((v) => v.tipo === 'note')?.nota_su === article?.id);
 // LingoLex cards (spec §6): a draft anchored on art. 1453 c.c., listed, deleted with Accept, restored.
-const savedCards = await call(client, 'lingolex_salva_card', { schede: [{
+const savedCards = await call(client, 'lexcraft_salva_card', { schede: [{
   materia: 'DIRITTO_CIVILE', istituto: 'Risoluzione per inadempimento (e2e)',
   domanda: 'Quando si può chiedere la risoluzione del contratto?', risposta: 'Quando l’inadempimento non è di scarsa importanza.',
   ancore: [{ riferimento: 'art. 1453 c.c.' }],
 }] });
 const cardId = savedCards.data?.esiti?.[0]?.id;
-check('lingolex_salva_card: a draft anchored on art. 1453 c.c.', savedCards.data?.esiti?.[0]?.outcome === 'created', savedCards.isError ? savedCards.text : savedCards.data?.esiti?.[0]?.outcome);
-const myCards = await call(client, 'lingolex_le_mie_card');
+check('lexcraft_salva_card: a draft anchored on art. 1453 c.c.', savedCards.data?.esiti?.[0]?.outcome === 'created', savedCards.isError ? savedCards.text : savedCards.data?.esiti?.[0]?.outcome);
+const myCards = await call(client, 'lexcraft_le_mie_card');
 const listedCard = myCards.data?.schede?.find?.((c) => c.id === cardId);
-check('lingolex_le_mie_card lists it, as a draft', listedCard?.stato === 'BOZZA_PERSONALE', listedCard?.stato);
-const readCard = (await call(client, 'lingolex_leggi_card', { schede: [cardId] })).data?.schede?.[0];
-check('lingolex_leggi_card reads it whole, with its official URN', readCard?.risposta && readCard?.ancore?.[0]?.urn?.startsWith('urn:nir:'), readCard?.ancore?.[0]?.urn);
+check('lexcraft_le_mie_card lists it, as a draft', listedCard?.stato === 'BOZZA_PERSONALE', listedCard?.stato);
+const readCard = (await call(client, 'lexcraft_leggi_card', { schede: [cardId] })).data?.schede?.[0];
+check('lexcraft_leggi_card reads it whole, with its official URN', readCard?.risposta && readCard?.ancore?.[0]?.urn?.startsWith('urn:nir:'), readCard?.ancore?.[0]?.urn);
 const askedBeforeCard = asked.length;
-const deletedCard = await call(client, 'lingolex_elimina_card', { schede: [cardId] });
-check('lingolex_elimina_card asks, then moves the card to the trash', asked.length === askedBeforeCard + 1 && deletedCard.data?.spostate_nel_cestino === 1, asked.at(-1)?.split('\n')[1]);
+const deletedCard = await call(client, 'lexcraft_elimina_card', { schede: [cardId] });
+check('lexcraft_elimina_card asks, then moves the card to the trash', asked.length === askedBeforeCard + 1 && deletedCard.data?.spostate_nel_cestino === 1, asked.at(-1)?.split('\n')[1]);
 const cardTrash = (await json(await fetch(`${VISUALEX}/api/trash`, { headers: session }))).find?.((t) => t.kind === 'LINGO_CARDS');
 const cardRestored = await fetch(`${VISUALEX}/api/trash/${cardTrash?.id}/restore`, { method: 'POST', headers: session, body: '{}' });
 const cardBack = await json(await fetch(`${VISUALEX}/api/lingo/cards/${cardId}`, { headers: session }));
 check('the card comes back from the trash, still a draft', cardRestored.status === 200 && cardBack.stato === 'BOZZA_PERSONALE');
 
 await fetch(`${VISUALEX}/api/oauth/grants/${grantNow?.id}`, { method: 'PATCH', headers: session, body: JSON.stringify({ canDelete: false }) });
-const offAgain = await call(client, 'omnilex_elimina_dossier', { dossier: created.data.dossier.id });
+const offAgain = await call(client, 'lexcraft_elimina_dossier', { dossier: created.data.dossier.id });
 check('switched off again, the next deletion is refused', offAgain.isError && offAgain.text.includes('non è autorizzata'));
 
-const quota = await call(client, 'omnilex_stato_account');
-check('omnilex_stato_account', typeof quota.data?.points?.remaining === 'number', `points left ${quota.data?.points?.remaining}`);
+const quota = await call(client, 'lexcraft_stato_account');
+check('lexcraft_stato_account', typeof quota.data?.points?.remaining === 'number', `points left ${quota.data?.points?.remaining}`);
 await client.close();
 
 // 7. Refresh with rotation, then the old refresh token is dead.
@@ -222,18 +221,18 @@ const refreshed = await json(await fetch(as.token_endpoint, { method: 'POST', bo
 check('refresh rotates the pair', refreshed.access_token && refreshed.refresh_token && refreshed.refresh_token !== tokens.refresh_token);
 tokens = refreshed;
 client = await connect(tokens.access_token);
-check('a tool works with the refreshed token', !(await call(client, 'omnilex_elenca_dossier')).isError);
+check('a tool works with the refreshed token', !(await call(client, 'lexcraft_elenca_dossier')).isError);
 await client.close();
 
 // 8. The user revokes the connection: the next call fails at once.
 const grants = await json(await fetch(`${VISUALEX}/api/oauth/grants`, { headers: session }));
-const grant = grants.find?.((g) => g.clientName === 'VisuaLex e2e');
+const grant = grants.find?.((g) => g.clientName === 'LexCraft e2e');
 const revoked = await fetch(`${VISUALEX}/api/oauth/grants/${grant?.id}`, { method: 'DELETE', headers: session });
 check('the connection is listed and revoked', revoked.status === 204);
 let afterRevoke;
 try {
   client = await connect(tokens.access_token);
-  afterRevoke = await call(client, 'omnilex_elenca_dossier');
+  afterRevoke = await call(client, 'lexcraft_elenca_dossier');
   await client.close();
 } catch (error) {
   afterRevoke = { isError: true, text: String(error.message ?? error) };

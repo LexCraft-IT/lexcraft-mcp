@@ -12,13 +12,13 @@ import type { RunTool } from './dossier.js';
  */
 export const TRACE_SCOPE = 'lingo:traces:read';
 export const TRACE_TOOL_SCOPES: Record<string, string[]> = {
-  lingolex_tracce: [TRACE_SCOPE],
-  lingolex_leggi_traccia: [TRACE_SCOPE],
-  lingolex_correggi_traccia: [TRACE_SCOPE],
+  lexcraft_tracce: [TRACE_SCOPE],
+  lexcraft_leggi_traccia: [TRACE_SCOPE],
+  lexcraft_correggi_traccia: [TRACE_SCOPE],
 };
 
 /** The two lines the server's instructions gain while the traces are on (`SERVER_INSTRUCTIONS` holds the rest). */
-export const TRACES_INSTRUCTIONS = ' Tracce d’esame: lingolex_tracce; a elaborato scritto, lingolex_correggi_traccia.';
+export const TRACES_INSTRUCTIONS = ' Tracce d’esame: lexcraft_tracce; a elaborato scritto, lexcraft_correggi_traccia.';
 
 /** The bank's page: the core's default is 50, a page here is 20 (the text of a list, not of a trace, but still tokens). */
 export const PAGE_SIZE = 20;
@@ -71,11 +71,11 @@ const path = (id: string) => `/lingo/simulazioni/tracce/${encodeURIComponent(id)
 const quoted = (items: string[]) => (items.length ? items.map((item) => `- ${JSON.stringify(item)}`) : ['- nessuna']);
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const traceId = z.string().min(1).max(64).describe('L’id della traccia, da lingolex_tracce');
+const traceId = z.string().min(1).max(64).describe('L’id della traccia, da lexcraft_tracce');
 
 export function registerTraceTools(server: McpServer, config: McpConfig, run: RunTool): void {
   server.registerTool(
-    'lingolex_tracce',
+    'lexcraft_tracce',
     {
       title: 'Elenca le tracce d’esame',
       description:
@@ -90,7 +90,7 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
       annotations: READ_ONLY,
     },
     ({ materia: subject, prova: kind, atto, pagina }, ctx) =>
-      run('lingolex_tracce', ctx, async (caller) => {
+      run('lexcraft_tracce', ctx, async (caller) => {
         const page = pagina ?? 1;
         const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
         if (subject) query.set('materia', MATERIA_QUERY[subject]);
@@ -111,14 +111,14 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
             (item) => `- [${item.id}] ${JSON.stringify(item.titolo)} · ${materia(item.materia)} · ${prova(item.tipoProva)} (${item.sottoTipoAtto}) · ${origin(item.origine)}`,
           ),
         ];
-        if (page < pages) lines.push('', `Pagina successiva: lingolex_tracce con pagina: ${page + 1}, con gli stessi filtri. Una traccia si legge con lingolex_leggi_traccia.`);
-        else lines.push('', 'Una traccia si legge con lingolex_leggi_traccia.');
+        if (page < pages) lines.push('', `Pagina successiva: lexcraft_tracce con pagina: ${page + 1}, con gli stessi filtri. Una traccia si legge con lexcraft_leggi_traccia.`);
+        else lines.push('', 'Una traccia si legge con lexcraft_leggi_traccia.');
         return text(lines.join('\n'));
       }),
   );
 
   server.registerTool(
-    'lingolex_leggi_traccia',
+    'lexcraft_leggi_traccia',
     {
       title: 'Leggi una traccia d’esame',
       description:
@@ -128,7 +128,7 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
       annotations: READ_ONLY,
     },
     ({ traccia }, ctx) =>
-      run('lingolex_leggi_traccia', ctx, async (caller) => {
+      run('lexcraft_leggi_traccia', ctx, async (caller) => {
         const t = await callApi<ApiTrace>(config, caller, TRACE_SCOPE, path(traccia), { notFound: NOT_FOUND });
         const c = t.condizioni;
         const lines = [
@@ -143,14 +143,14 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
           JSON.stringify(t.testoTraccia),
           '',
           'Durante una simulazione non aiutare a scrivere l’elaborato, a meno che il praticante non lo chieda: lo svolge da solo. ' +
-            'Quando ha finito, la correzione si ottiene con lingolex_correggi_traccia.',
+            'Quando ha finito, la correzione si ottiene con lexcraft_correggi_traccia.',
         ];
         return text(lines.join('\n'));
       }),
   );
 
   server.registerTool(
-    'lingolex_correggi_traccia',
+    'lexcraft_correggi_traccia',
     {
       title: 'Correggi un elaborato su una traccia',
       description:
@@ -160,7 +160,7 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
       annotations: READ_ONLY,
     },
     ({ traccia }, ctx) =>
-      run('lingolex_correggi_traccia', ctx, async (caller) => {
+      run('lexcraft_correggi_traccia', ctx, async (caller) => {
         const p = await callApi<ApiCorrection>(config, caller, TRACE_SCOPE, `${path(traccia)}/correzione`, { notFound: NOT_FOUND });
         const k = p.chiave;
         const empty = k.norme.length + k.questioniForma.length + k.questioniSostanza.length === 0;

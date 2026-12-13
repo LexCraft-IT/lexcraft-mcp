@@ -63,7 +63,7 @@ describe('discovery and authentication', () => {
       authorization_servers: [env.config.issuer],
       scopes_supported: ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'],
       bearer_methods_supported: ['header'],
-      resource_name: 'VisuaLex',
+      resource_name: 'LexCraft (web)',
     });
   });
 
@@ -82,7 +82,7 @@ describe('discovery and authentication', () => {
   });
 
   it('answers 403 insufficient_scope for a tool the token is not scoped for', async () => {
-    const response = await rpc(env.mcpUrl, callTool('omnilex_crea_dossier', { nome: 'X' }), { authorization: 'Bearer readonly' });
+    const response = await rpc(env.mcpUrl, callTool('lexcraft_crea_dossier', { nome: 'X' }), { authorization: 'Bearer readonly' });
     expect(response.status).toBe(403);
     const header = response.headers.get('www-authenticate') ?? '';
     expect(header).toContain('error="insufficient_scope"');
@@ -105,7 +105,7 @@ describe('discovery and authentication', () => {
 });
 
 describe('the traces switch', () => {
-  const TRACE_TOOLS = ['lingolex_tracce', 'lingolex_leggi_traccia', 'lingolex_correggi_traccia'];
+  const TRACE_TOOLS = ['lexcraft_tracce', 'lexcraft_leggi_traccia', 'lexcraft_correggi_traccia'];
   afterEach(() => {
     env.stub.features = undefined;
   });
@@ -185,7 +185,7 @@ describe('the protocol', () => {
 describe('the API behind the tools', () => {
   it('exchanges per call, for the narrowest scope, and never sends the client token to the API', async () => {
     const client = await connect();
-    await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} });
+    await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
     expect(env.stub.exchanges).toEqual([{ subject: 'good', scope: 'dossier:read', audience: env.config.apiAudience }]);
     expect(env.stub.apiCalls.map((c) => c.bearer)).toEqual(['api-token-for-dossier:read']);
     await client.close();
@@ -197,7 +197,7 @@ describe('the API behind the tools', () => {
         ? [429, { detail: 'limite', quota: 'points', resetsAt: '2026-10-05T10:00:00.000Z' }]
         : undefined;
     const client = await connect();
-    const result = await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} });
+    const result = await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
     expect(result.isError).toBe(true);
     const text = (result.content as { text: string }[])[0].text;
     expect(text).toContain('limite giornaliero');
@@ -209,7 +209,7 @@ describe('the API behind the tools', () => {
     const client = await connect();
     env.stub.tokens.good = { active: true };
     env.stub.apiOverride = () => [401, { detail: 'revoked' }];
-    const result = await client.callTool({ name: 'omnilex_elenca_dossier', arguments: {} });
+    const result = await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toContain('revocato');
     await client.close();
@@ -229,9 +229,9 @@ describe('logs', () => {
 
   it('names the user, the client, the tool and the outcome, and never a token or an argument', async () => {
     const client = await connect();
-    await client.callTool({ name: 'omnilex_crea_dossier', arguments: { nome: 'Pratica riservata Rossi' } });
+    await client.callTool({ name: 'lexcraft_crea_dossier', arguments: { nome: 'Pratica riservata Rossi' } });
     const log = lines.join('\n');
-    expect(log).toContain('[mcp] tool=omnilex_crea_dossier outcome=ok');
+    expect(log).toContain('[mcp] tool=lexcraft_crea_dossier outcome=ok');
     // Nobody is named in the line (G-678 §6 #17).
     expect(log).not.toMatch(/user-1|client-1|user=|client=/);
     for (const secret of ['good', 'api-token-for', 'stub-mcp-secret', 'Pratica riservata']) expect(log).not.toContain(secret);
@@ -241,14 +241,14 @@ describe('logs', () => {
 
 describe('review findings on PR #60', () => {
   it('M-1. refuses a JSON-RPC batch before the tools: 2025-11-25 has no batching, and a batch would dodge the scope check', async () => {
-    const response = await rpc(env.mcpUrl, [callTool('omnilex_crea_dossier', { nome: 'X' })], { authorization: 'Bearer readonly' });
+    const response = await rpc(env.mcpUrl, [callTool('lexcraft_crea_dossier', { nome: 'X' })], { authorization: 'Bearer readonly' });
     expect(response.status).toBe(400);
     expect(env.stub.apiCalls).toHaveLength(0);
     expect(env.stub.exchanges).toHaveLength(0);
   });
 
   it('M-2. the insufficient_scope challenge keeps the scopes the token already has', async () => {
-    const response = await rpc(env.mcpUrl, callTool('omnilex_crea_dossier', { nome: 'X' }), { authorization: 'Bearer readonly' });
+    const response = await rpc(env.mcpUrl, callTool('lexcraft_crea_dossier', { nome: 'X' }), { authorization: 'Bearer readonly' });
     expect(response.status).toBe(403);
     expect(response.headers.get('www-authenticate')).toContain('scope="dossier:read dossier:write"');
   });
