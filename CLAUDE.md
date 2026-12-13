@@ -148,7 +148,7 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   words, read and confirmed at their source by `apps/server`'s `POST /dossiers/:id/decisions`;
   the Cassazione, the Corte costituzionale, the Court of Justice and the General Court of the
   Union (by their case), the Consiglio di Stato, the C.G.A.R.S. and the TAR (by kind, and a TAR by
-  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
+  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); the measures of two authorities too, the Garante privacy and CONSOB, which the server stores as `provvedimento` entries (one tool for decisions and measures, the owner's decision of 13 October 2026; core design `docs/superpowers/specs/2026-12-12-authorities-soft-law-design.md` §7), a document of an authority with no register number being answered `not_storable`; a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
   description tells the model not to fall back to a note; design
   `docs/superpowers/specs/2026-10-12-decisions-mcp-and-eu-courts-design.md` §2; the server's `candidates` is left out of
   its answer, `detail` names them), `omnilex_aggiungi_nota_dossier` (`note`, 1–10
@@ -297,6 +297,15 @@ VisuaLex's MCP server: the dossier and LingoLex card tools for an application a 
   key, each quoted as data; a trace with no key says so in words). The tool takes only the trace's id: the
   essay stays in the conversation and never reaches this server. This server holds no legal fact of its own: the
   guide, the origin labels, the duration and the admitted texts all come from the core.
+- **The Massimario's volumes** (`src/tools/rassegne.ts`; lexcraft-core's design
+  `docs/superpowers/specs/2026-12-12-massimario-volumes-design.md` §8; G-749, the owner on 12 December 2026: «Subito») —
+  `omnilex_leggi_volumi_massimario`, read-only, behind no switch, registered last so the earlier order does not move.
+  No argument: the volumes; `volume`: its index, each section with its number; `volume` and `sezione`: the chapter that
+  holds that section, `PASSAGES_PER_PAGE` (20) passages a `pagina`, each with the articles (words and URN) and the
+  decisions it cites, the section's link to the portal, and at the chapter's end the units before and after. Through
+  apps/server's `POST /rassegne/volumi|indice|capitolo` under `dossier:read` (never the Python API, D-037), one point a
+  call. Titles, authors, where a chapter sits and passages are quoted as data; a section or a page without what it belongs to is refused before any
+  call. No reading event is recorded (G-748). Tests: `tests/rassegne.test.ts`.
 - **Hardening** — binds to `127.0.0.1` by default. On every bind it refuses a
   `Host` other than `MCP_RESOURCE`'s hostname or the loopback names (DNS
   rebinding; the port does not count). It refuses a browser `Origin` not in

@@ -46,7 +46,7 @@ const text = (result: Awaited<ReturnType<Client['callTool']>>) => (result.conten
 const json = (result: Awaited<ReturnType<Client['callTool']>>) => JSON.parse(text(result));
 
 describe('the tool list', () => {
-  it('has the nine dossier tools, the three case tools, the five card tools and the entry’s text, the read-only ones marked, and only the three deletions destructive', async () => {
+  it('has the nine dossier tools, the three case tools, the five card tools, the entry’s text and the Massimario’s volumes, the read-only ones marked, and only the three deletions destructive', async () => {
     const { tools } = await client.listTools();
     // In registration order, the same in every session: a client that caches the list sees no change.
     expect(tools.map((t) => t.name)).toEqual([
@@ -70,13 +70,15 @@ describe('the tool list', () => {
       'lingolex_elimina_card',
       // Behind no switch (G-372); omnilex_glossa_voce follows it while glosses are on (glosses.test.ts).
       'omnilex_leggi_testo_voce',
+      // The Massimario's volumes read as books (G-749), last and behind no switch (rassegne.test.ts).
+      'omnilex_leggi_volumi_massimario',
     ]);
     // Deleting goes to the trash after the user's confirmation (second round, spec §4); nothing updates or moves.
     const destructive = tools.filter((t) => t.annotations?.destructiveHint !== false).map((t) => t.name).sort();
     expect(destructive).toEqual(['lingolex_elimina_card', 'omnilex_elimina_dossier', 'omnilex_elimina_voci_dossier']);
     for (const tool of tools) expect(tool.name).not.toMatch(/spost|modific|aggiorn|update|move/);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort();
-    expect(readOnly).toEqual(['lingolex_le_mie_card', 'lingolex_leggi_card', 'lingolex_schema_card', 'omnilex_elenca_dossier', 'omnilex_leggi_dossier', 'omnilex_leggi_file_pratica', 'omnilex_leggi_pratica', 'omnilex_leggi_testo_voce', 'omnilex_stato_account']);
+    expect(readOnly).toEqual(['lingolex_le_mie_card', 'lingolex_leggi_card', 'lingolex_schema_card', 'omnilex_elenca_dossier', 'omnilex_leggi_dossier', 'omnilex_leggi_file_pratica', 'omnilex_leggi_pratica', 'omnilex_leggi_testo_voce', 'omnilex_leggi_volumi_massimario', 'omnilex_stato_account']);
   });
 
   it('says what the server is for at initialize, in under 600 characters, and that sources are read elsewhere', () => {
@@ -503,6 +505,13 @@ describe('omnilex_crea_dossier', () => {
 });
 
 describe('omnilex_aggiungi_sentenze_dossier', () => {
+  it('says which courts it reads, the European Court of Human Rights by application and day among them', async () => {
+    const { tools } = await client.listTools();
+    const add = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')!;
+    expect(add.description).toContain('la Corte EDU (ric. n. e data)');
+    expect(add.description).toContain('di un’altra corte risponde quale ha riconosciuto e non la aggiunge');
+  });
+
   it('adds decisions in words to the dossier named, and passes each outcome through unchanged', async () => {
     const results = [
       { reference: 'Cass. civ., sez. un., n. 31310/2024', outcome: 'added', citation: 'Cass. civ., sez. un., sent. 6 dicembre 2024, n. 31310', itemId: 'x' },
@@ -520,6 +529,26 @@ describe('omnilex_aggiungi_sentenze_dossier', () => {
     expect(json(result)).toEqual({ dossier: { id: 'd1', nome: 'Prova' }, esiti: results });
     const write = env.stub.apiCalls.find((c) => c.method === 'POST');
     expect(write).toMatchObject({ path: '/dossiers/d1/decisions', bearer: 'api-token-for-dossier:write', body: { references: sentenze } });
+  });
+
+  it('adds the measures of the authorities the same way, and says so to the model', async () => {
+    const results = [
+      { reference: 'Garante privacy, provv. n. 112/2023', outcome: 'added', citation: 'Garante privacy, provv. 30 marzo 2023, n. 112 [doc. web n. 9870832]', itemId: 'p1' },
+      { reference: 'delibera Consob n. 23623', outcome: 'already_present', citation: 'Consob, delibera 2 luglio 2025, n. 23623' },
+      { reference: 'Garante privacy, doc. web n. 1990002', outcome: 'not_storable',
+        detail: 'È un documento senza numero né data (per esempio una FAQ): VisuaLex lo legge, ma non lo conserva in una pratica.' },
+    ];
+    env.stub.apiOverride = (method, path) =>
+      method === 'POST' && path === '/dossiers/d1/decisions' ? [200, { results }] : undefined;
+    const sentenze = results.map((r) => r.reference);
+    const result = await client.callTool({ name: 'omnilex_aggiungi_sentenze_dossier', arguments: { dossier: 'Prova', sentenze } });
+    expect(json(result)).toEqual({ dossier: { id: 'd1', nome: 'Prova' }, esiti: results });
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'omnilex_aggiungi_sentenze_dossier')?.description ?? '';
+    expect(description).toContain('Garante privacy');
+    expect(description).toContain('Consob');
+    expect(description).toContain('doc. web n. 1712680');
+    expect(description).not.toContain('«doc. web n. …»');
   });
 
   it('takes 1 to 10 references', async () => {

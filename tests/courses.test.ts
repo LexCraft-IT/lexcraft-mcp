@@ -99,11 +99,11 @@ describe('the switch', () => {
     }
   });
 
-  it('lists the four tools last while it is on, none of them destructive, the read alone read-only', async () => {
+  it('lists the four tools last while it is on (before the Massimario’s volumes, behind no switch), none of them destructive, the read alone read-only', async () => {
     env.stub.features = { lingoCourses: true, assistantGlosses: true, assistantPassages: true };
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).slice(-6)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce', ...COURSE_TOOLS]);
+    expect(tools.map((t) => t.name).slice(-7)).toEqual(['omnilex_leggi_testo_voce', 'omnilex_glossa_voce', ...COURSE_TOOLS, 'omnilex_leggi_volumi_massimario']);
     // G-377, Q9: the destructive tools stay three, the courses' switch on or off.
     expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort()).toEqual([
       'lingolex_elimina_card',
@@ -141,7 +141,9 @@ describe('the switch', () => {
     // the groups of #318 (1b) keep the courses out of a session that does not use them.
     // On 16 November 2026 (LC56) the case's three tools, always listed: 17,095 off, 2,490 more.
     // On 17 November 2026 (D4) a note's simple Markdown said in omnilex_aggiungi_nota_dossier and both notes' `testo`: 17,308 off.
-    expect(off).toBeLessThanOrEqual(17_350);
+    // On 12 December 2026 (T157) the Garante privacy's and CONSOB's measures said in omnilex_aggiungi_sentenze_dossier: 17,598 off.
+    // The same day (T155) the European Court of Human Rights there, in 30 characters: 17,630 off.
+    expect(off).toBeLessThanOrEqual(17_650);
     expect(on - off).toBeLessThanOrEqual(4_200);
   });
 });

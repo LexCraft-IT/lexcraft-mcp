@@ -11,6 +11,7 @@ import { COURSE_SCHEMA_TEXT, registerCourseTools } from './tools/courses.js';
 import { registerGlossTools, registerTextTool } from './tools/glosses.js';
 import { registerPraticaTools } from './tools/pratica.js';
 import { TRACES_INSTRUCTIONS, registerTraceTools } from './tools/traces.js';
+import { registerRassegneTools } from './tools/rassegne.js';
 
 /**
  * What the server is for (MCP `instructions`, sent at `initialize` to a 2025 client and in `server/discover`
@@ -81,5 +82,7 @@ export function buildServer(config: McpConfig, features: Features, leg: Leg): Mc
   if (features.glosses) registerGlossTools(server, config, runner);
   if (features.courses) registerCourseTools(server, config, runner);
   if (features.traces) registerTraceTools(server, config, runner);
+  // The Massimario's volumes (G-749), behind no switch: last, so the list's earlier order does not move.
+  registerRassegneTools(server, config, runner);
   return server;
 }
