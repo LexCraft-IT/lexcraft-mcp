@@ -208,6 +208,15 @@ describe('lexcraft_elenca_dossier and lexcraft_leggi_dossier', () => {
     expect(text(none)).toBe('Nessun dossier di studio con id o nome esatto «nessuna»: l’utente non ne ha ancora. Le pratiche dei clienti non sono qui: stanno in LexCraft (app), sul computer.');
   });
 
+  it('takes a dossier the server gives with no kind for a practice: an older server\'s practice is not shown (T170)', async () => {
+    env.stub.apiOverride = (method, path) =>
+      method === 'GET' && path === '/dossiers' ? [200, [{ id: 'old', name: 'Senza tipo', items: [] }, { id: 's1', name: 'Studio', kind: 'studio', items: [] }]] : undefined;
+    const list = json(await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} })) as { id: string }[];
+    expect(list.map((d) => d.id)).toEqual(['s1']);
+    const read = await client.callTool({ name: 'lexcraft_leggi_dossier', arguments: { dossier: 'old' } });
+    expect(read.isError).toBe(true);
+  });
+
   it('never lists, finds, enriches or deletes a practice (a dossier «lavoro»): those are LexCraft (app)\'s (T170)', async () => {
     env.stub.dossiers.push({ id: 'p1', name: 'Rossi c. Bianchi', kind: 'lavoro', items: [] });
     const list = json(await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} })) as { id: string }[];

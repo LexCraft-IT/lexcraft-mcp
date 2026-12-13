@@ -25,7 +25,7 @@ const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
  * shares (spec 2026-10-05-mcp-production-design.md, section 5).
  */
 export const REQUESTS_PER_MINUTE = 300;
-// What a client asks for at sign-in; deletion (content:delete) is never asked: the user switches it on in VisuaLex.
+// What a client asks for at sign-in; deletion (content:delete) is never asked: the user switches it on in LexCraft.
 // The courses' two join the one consent (G-379), asked whether or not the server has the courses on: a connection
 // made while they are off needs no new sign-in when they come; the same for the traces' (`lingo:traces:read`).
 const ALL_SCOPES = ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'];

@@ -113,7 +113,7 @@ export async function callApi<T>(
       // The data changed under the call (a dossier edited while the user confirmed): the server says what.
       {
         const detail = typeof body.detail === 'string' ? body.detail : 'I dati sono cambiati nel frattempo.';
-        // Something only the user can do in VisuaLex first (a declaration to accept, Percorsi §3): the server's detail
+        // Something only the user can do in LexCraft first (a declaration to accept, Percorsi §3): the server's detail
         // names the page in words; its `link` is a path of the web app, which the MCP cannot make into an address.
         if (typeof body.link === 'string') throw new ToolError(`${detail} Riprova dopo che l’utente l’ha fatto.`);
         if (init.conflictIsState) throw new ToolError(detail);

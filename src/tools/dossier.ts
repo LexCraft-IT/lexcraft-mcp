@@ -187,7 +187,7 @@ const REASONS: Record<string, Reason> = {
   does_not_exist: 'inesistente',
   ambiguous: 'ambiguo',
   unavailable: 'non verificabile',
-  // VisuaLex has no reader for that court: it cannot check the decision at a source.
+  // LexCraft has no reader for that court: it cannot check the decision at a source.
   court_not_supported: 'non verificabile',
   // A document of an authority read at its source and without a register number: the server keeps
   // measures by their identity, and this one has none (core design 2026-12-12-authorities-soft-law §7).
