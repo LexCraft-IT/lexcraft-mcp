@@ -13,7 +13,6 @@ import { TOOL_SCOPES } from './tools/dossier.js';
 import { CARD_TOOL_SCOPES, COURSE_CARD_SCOPE } from './tools/cards.js';
 import { COURSE_TOOL_SCOPES } from './tools/courses.js';
 import { GLOSS_TOOL_SCOPES } from './tools/glosses.js';
-import { PRATICA_TOOL_SCOPES } from './tools/pratica.js';
 import { TRACE_TOOL_SCOPES } from './tools/traces.js';
 import { RASSEGNE_TOOL_SCOPES } from './tools/rassegne.js';
 
@@ -26,7 +25,7 @@ const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
  * shares (spec 2026-10-05-mcp-production-design.md, section 5).
  */
 export const REQUESTS_PER_MINUTE = 300;
-// What a client asks for at sign-in; deletion (content:delete) is never asked: the user switches it on in VisuaLex.
+// What a client asks for at sign-in; deletion (content:delete) is never asked: the user switches it on in LexCraft.
 // The courses' two join the one consent (G-379), asked whether or not the server has the courses on: a connection
 // made while they are off needs no new sign-in when they come; the same for the traces' (`lingo:traces:read`).
 const ALL_SCOPES = ['dossier:read', 'dossier:write', 'dossier:text', 'lingo:cards:read', 'lingo:cards:write', 'lingo:courses:read', 'lingo:courses:write', 'lingo:traces:read'];
@@ -52,9 +51,9 @@ function scopesNeeded(message: unknown): string[] {
   if (method !== 'tools/call' || typeof params?.name !== 'string') return [];
   // A table's own entry only: `constructor` or `toString` is a name a client can send, and every object has one.
   const name = params.name;
-  const scopes = [TOOL_SCOPES, PRATICA_TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES, RASSEGNE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
+  const scopes = [TOOL_SCOPES, CARD_TOOL_SCOPES, GLOSS_TOOL_SCOPES, COURSE_TOOL_SCOPES, TRACE_TOOL_SCOPES, RASSEGNE_TOOL_SCOPES].find((table) => Object.hasOwn(table, name))?.[name] ?? [];
   // Cards tied to a course's module write into the course: a token without its scope is asked to step up here.
-  if (params.name === 'lingolex_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
+  if (params.name === 'lexcraft_salva_card' && params.arguments?.modulo !== undefined) return [...scopes, COURSE_CARD_SCOPE];
   return scopes;
 }
 
@@ -138,7 +137,7 @@ export function createApp(
     authorization_servers: [config.issuer],
     scopes_supported: ALL_SCOPES,
     bearer_methods_supported: ['header'],
-    resource_name: 'VisuaLex',
+    resource_name: 'LexCraft (web)',
   };
   const metadataPath = new URL(resourceMetadataUrl(config)).pathname;
   app.get([metadataPath, '/.well-known/oauth-protected-resource'], (_req, res) => {

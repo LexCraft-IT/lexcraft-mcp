@@ -13,7 +13,7 @@ import type { RunTool } from './dossier.js';
  * event is recorded (G-748).
  */
 export const RASSEGNE_SCOPE = 'dossier:read';
-export const RASSEGNE_TOOL = 'omnilex_leggi_volumi_massimario';
+export const RASSEGNE_TOOL = 'lexcraft_leggi_volumi_massimario';
 export const RASSEGNE_TOOL_SCOPES: Record<string, string[]> = { [RASSEGNE_TOOL]: [RASSEGNE_SCOPE] };
 
 /** Passages a page: a chapter holds 55 at the median and 356 at most, a few hundred KB of prose. */

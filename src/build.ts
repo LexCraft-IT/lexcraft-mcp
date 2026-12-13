@@ -9,7 +9,6 @@ import { isQuestion, registerDossierTools, type RunTool } from './tools/dossier.
 import { registerCardTools } from './tools/cards.js';
 import { COURSE_SCHEMA_TEXT, registerCourseTools } from './tools/courses.js';
 import { registerGlossTools, registerTextTool } from './tools/glosses.js';
-import { registerPraticaTools } from './tools/pratica.js';
 import { TRACES_INSTRUCTIONS, registerTraceTools } from './tools/traces.js';
 import { registerRassegneTools } from './tools/rassegne.js';
 
@@ -19,10 +18,10 @@ import { registerRassegneTools } from './tools/rassegne.js';
  * article, and a dossier is one call (D8 S1).
  */
 export const SERVER_INSTRUCTIONS =
-  'LexCraft: le pratiche dell’utente (casi di lavoro e temi di studio, con norme, sentenze e note) e le sue schede di studio di Learn. ' +
-  'Qui si leggono e si arricchiscono. Per una pratica basta una chiamata: omnilex_crea_dossier con l’elenco delle norme e delle sentenze a parole ' +
-  '(«art. 2043 c.c.», «Cass. civ., n. 31310/2024») e le note. Non verificare prima i riferimenti con altri strumenti: LexCraft li verifica alla fonte. ' +
-  'Cercare o studiare il testo di norme e sentenze fuori da una pratica si fa con altri strumenti.';
+  'LexCraft (web): i dossier di studio dell’utente (norme, sentenze, note) e le sue schede di Learn: qui si leggono e si arricchiscono. ' +
+  'Un dossier è una chiamata: lexcraft_crea_dossier con norme e sentenze a parole («art. 2043 c.c.», «Cass. civ., n. 31310/2024») e note; ' +
+  'LexCraft le verifica alla fonte, non verificarle prima altrove. Le pratiche dei clienti stanno in LexCraft (app), sul computer. ' +
+  'Cercare il testo di norme e sentenze fuori da un dossier si fa con altri strumenti.';
 
 /** A tool switched on in the API shows in a client's list within this time (MCP 2026-07-28, `ttlMs`). */
 const LIST_CACHE = { ttlMs: 5 * 60_000, cacheScope: 'private' } as const;
@@ -64,7 +63,7 @@ export function buildServer(config: McpConfig, features: Features, leg: Leg): Mc
   // The traces' lines only while their tools exist: instructions never name a tool the server lacks.
   const instructions = features.traces ? `${SERVER_INSTRUCTIONS}${TRACES_INSTRUCTIONS}` : SERVER_INSTRUCTIONS;
   const server = new McpServer(
-    { name: 'visualex', version: '0.1.0' },
+    { name: 'lexcraft-web', title: 'LexCraft (web)', version: '0.1.0' },
     {
       capabilities: { tools: {} },
       instructions,
@@ -75,7 +74,6 @@ export function buildServer(config: McpConfig, features: Features, leg: Leg): Mc
     },
   );
   registerDossierTools(server, config, runner, leg.asker, { articleParts: features.articleParts });
-  registerPraticaTools(server, config, runner);
   registerCardTools(server, config, runner, leg.asker, features.courses ? COURSE_SCHEMA_TEXT : undefined);
   // An entry's text, always (G-372).
   registerTextTool(server, config, runner);

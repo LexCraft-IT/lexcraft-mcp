@@ -22,7 +22,7 @@ function context(options: { caller?: Caller; method?: string; state?: RoundState
   } as unknown as ServerContext;
 }
 const accept = { [CONFIRM_KEY]: { action: 'accept', content: { conferma: true } } };
-const OPERATION = { tool: 'omnilex_elimina_voci_dossier', args: { dossier: 'Prova', voci: ['i1'] }, dossierId: 'd1', ids: ['i1'], message: 'ELIMINAZIONE — …' };
+const OPERATION = { tool: 'lexcraft_elimina_voci_dossier', args: { dossier: 'Prova', voci: ['i1'] }, dossierId: 'd1', ids: ['i1'], message: 'ELIMINAZIONE — …' };
 
 afterEach(() => vi.useRealTimers());
 
@@ -35,7 +35,7 @@ describe('operationDigest', () => {
 
   it('changes with the tool, the arguments, the dossier, the targets, their order, the tasks and the text', () => {
     const others = [
-      { ...OPERATION, tool: 'omnilex_elimina_dossier' },
+      { ...OPERATION, tool: 'lexcraft_elimina_dossier' },
       { ...OPERATION, args: { dossier: 'Prova', voci: ['i1', 'i2'] } },
       { ...OPERATION, dossierId: 'd2' },
       { ...OPERATION, ids: ['i1', 'i2'] },

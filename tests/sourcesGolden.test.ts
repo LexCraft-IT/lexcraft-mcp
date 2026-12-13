@@ -56,32 +56,32 @@ describe('the tools pass the server\'s citations through, byte for byte', () => 
     expect(DECISIONS.length).toBeGreaterThan(4);
   });
 
-  it('omnilex_leggi_dossier: every entry\'s riferimento', async () => {
-    const result = await client.callTool({ name: 'omnilex_leggi_dossier', arguments: { dossier: 'g1' } });
+  it('lexcraft_leggi_dossier: every entry\'s riferimento', async () => {
+    const result = await client.callTool({ name: 'lexcraft_leggi_dossier', arguments: { dossier: 'g1' } });
     const voci = json(result).voci as { id: string; riferimento: string }[];
     expect(voci.map((v) => [v.id, v.riferimento])).toEqual([...NORMS, ...DECISIONS].map((c) => [c.id, c.citation]));
   });
 
-  it('omnilex_aggiungi_norme_dossier: every reference\'s display', async () => {
+  it('lexcraft_aggiungi_norme_dossier: every reference\'s display', async () => {
     env.stub.apiOverride = (method, path) =>
       method === 'POST' && path === '/dossiers/g1/norms'
         ? [200, { results: NORMS.map((c) => ({ reference: c.id, outcome: 'added', display: c.citation })) }]
         : undefined;
     const result = await client.callTool({
-      name: 'omnilex_aggiungi_norme_dossier',
+      name: 'lexcraft_aggiungi_norme_dossier',
       arguments: { dossier: 'g1', riferimenti: NORMS.slice(0, 50).map((c) => c.id) },
     });
     const esiti = json(result).esiti as { display: string }[];
     expect(esiti.map((e) => e.display)).toEqual(NORMS.map((c) => c.citation));
   });
 
-  it('omnilex_aggiungi_sentenze_dossier: every reference\'s citation', async () => {
+  it('lexcraft_aggiungi_sentenze_dossier: every reference\'s citation', async () => {
     env.stub.apiOverride = (method, path) =>
       method === 'POST' && path === '/dossiers/g1/decisions'
         ? [200, { results: DECISIONS.map((c) => ({ reference: c.id, outcome: 'added', citation: c.citation })) }]
         : undefined;
     const result = await client.callTool({
-      name: 'omnilex_aggiungi_sentenze_dossier',
+      name: 'lexcraft_aggiungi_sentenze_dossier',
       arguments: { dossier: 'g1', sentenze: DECISIONS.slice(0, 10).map((c) => c.id) },
     });
     const esiti = json(result).esiti as { citation: string }[];

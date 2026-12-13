@@ -19,11 +19,11 @@ import { CANNOT_ASK, DELETE_SCOPE, NO_PERMISSION, data, restorableUntil, unlessC
 
 /** The scopes each card tool needs at the HTTP layer; deletion's own is checked live by the tool. */
 export const CARD_TOOL_SCOPES: Record<string, string[]> = {
-  lingolex_schema_card: [],
-  lingolex_salva_card: ['lingo:cards:write'],
-  lingolex_le_mie_card: ['lingo:cards:read'],
-  lingolex_leggi_card: ['lingo:cards:read'],
-  lingolex_elimina_card: ['lingo:cards:read'],
+  lexcraft_schema_card: [],
+  lexcraft_salva_card: ['lingo:cards:write'],
+  lexcraft_le_mie_card: ['lingo:cards:read'],
+  lexcraft_leggi_card: ['lingo:cards:read'],
+  lexcraft_elimina_card: ['lingo:cards:read'],
 };
 
 export const MATERIE = ['DIRITTO_CIVILE', 'DIRITTO_PENALE', 'DIRITTO_AMMINISTRATIVO', 'DIRITTO_PROCESSUALE_CIVILE', 'DIRITTO_PROCESSUALE_PENALE'] as const;
@@ -57,17 +57,17 @@ const SCHEMA_TEXT = [
   'In una chiamata: da 1 a 10 schede, e al massimo 20 riferimenti diversi per chiamata tra tutte le ancore.',
   '',
   'Le ancore si scrivono come riferimenti a parole, uno per articolo: «art. 1453 c.c.», «art. 2 l. 241/1990». ',
-  'VisuaLex li riconosce, verifica che l’articolo esista e lo ancora con il suo codice URN ufficiale e l’impronta del testo: ',
+  'LexCraft li riconosce, verifica che l’articolo esista e lo ancora con il suo codice URN ufficiale e l’impronta del testo: ',
   'non serve indicare altro. Una sola ancora può essere principale («principale»: true); se nessuna lo è, lo è la prima.',
   'Una scheda con un’ancora non verificabile (articolo inesistente, riferimento ambiguo, fonte non raggiungibile, articolo di un atto UE) non viene creata.',
-  'Le schede create da qui sono sempre bozze personali dell’utente; proporle alla community si fa da VisuaLex.',
+  'Le schede create da qui sono sempre bozze personali dell’utente; proporle alla community si fa da LexCraft.',
 ].join('\n');
 
 /** What a card tied to a course's module needs besides `lingo:cards:write` (the server's card route). */
 export const COURSE_CARD_SCOPE = 'lingo:courses:write';
 
 const CARD_COURSE_TEXT = [
-  'Le schede di un percorso: in lingolex_salva_card «modulo» (l’id del modulo) e, per ogni scheda, «competenze» (i codici che serve, tra quelli del percorso). ',
+  'Le schede di un percorso: in lexcraft_salva_card «modulo» (l’id del modulo) e, per ogni scheda, «competenze» (i codici che serve, tra quelli del percorso). ',
   'Al massimo 20 schede per modulo; entrano nel ripasso solo dopo che l’utente ha fatto il modulo, e non si propongono alla community.',
 ].join('');
 
@@ -120,7 +120,7 @@ const anchorWords = (a: { normaKey: string; articleId: string }): string => `${a
 /**
  * A card in the list: what a lawyer needs to pick one (subject, institute, kind, state, the start of
  * the question, the articles, the date), never the answer or the explanation, which
- * lingolex_leggi_card gives. Fifty whole cards can run to tens of thousands of tokens.
+ * lexcraft_leggi_card gives. Fifty whole cards can run to tens of thousands of tokens.
  */
 const cardSummary = (card: ApiCard) => {
   const anchors = [...(card.ancore ?? [])].sort((x, y) => Number(y.isPrimary) - Number(x.isPrimary));
@@ -136,7 +136,7 @@ const cardSummary = (card: ApiCard) => {
     domanda: question,
     // The primary anchor first.
     ancore: anchors.map(anchorWords),
-    // The day in Rome, as VisuaLex counts days: the server's timestamp is UTC.
+    // The day in Rome, as LexCraft counts days: the server's timestamp is UTC.
     creata: new Date(card.createdAt).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }),
   };
 };
@@ -176,20 +176,20 @@ const cardLine = (card: ApiCard): string => {
 export function registerCardTools(server: McpServer, config: McpConfig, run: RunTool, asker: Asker, courseRules?: string): void {
   const schemaText = courseRules ? `${SCHEMA_TEXT}\n\n${CARD_COURSE_TEXT}\n\n${courseRules}` : SCHEMA_TEXT;
   server.registerTool(
-    'lingolex_schema_card',
+    'lexcraft_schema_card',
     {
       title: 'Come si scrive una scheda di Learn',
       description: courseRules
-        ? 'La forma di una scheda di studio di Learn e di un percorso, e le loro regole: da leggere prima di lingolex_salva_card e degli strumenti dei percorsi.'
-        : 'La forma di una scheda di studio di Learn e le regole delle ancore, da leggere prima di lingolex_salva_card.',
+        ? 'La forma di una scheda di studio di Learn e di un percorso, e le loro regole: da leggere prima di lexcraft_salva_card e degli strumenti dei percorsi.'
+        : 'La forma di una scheda di studio di Learn e le regole delle ancore, da leggere prima di lexcraft_salva_card.',
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    (_args, ctx) => run('lingolex_schema_card', ctx, async () => ({ content: [{ type: 'text', text: schemaText }] })),
+    (_args, ctx) => run('lexcraft_schema_card', ctx, async () => ({ content: [{ type: 'text', text: schemaText }] })),
   );
 
   const description =
-    'Salva da 1 a 10 schede di studio come bozze personali dell’utente, con le ancore scritte a parole (vedi lingolex_schema_card). ' +
+    'Salva da 1 a 10 schede di studio come bozze personali dell’utente, con le ancore scritte a parole (vedi lexcraft_schema_card). ' +
     'Ogni scheda ha il suo esito: creata, o rifiutata con il motivo e l’ancora che non si è potuta verificare.';
   const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
   const save = (caller: Caller, schede: unknown[], modulo?: string) =>
@@ -204,13 +204,13 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
     );
   if (!courseRules) {
     server.registerTool(
-      'lingolex_salva_card',
+      'lexcraft_salva_card',
       { title: 'Salva schede di Learn', description, inputSchema: z.object({ schede: z.array(cardInput).min(1).max(10).describe('Le schede, da 1 a 10') }), annotations },
-      ({ schede }, ctx) => run('lingolex_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede)).results })),
+      ({ schede }, ctx) => run('lexcraft_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede)).results })),
     );
   } else {
     server.registerTool(
-      'lingolex_salva_card',
+      'lexcraft_salva_card',
       {
         title: 'Salva schede di Learn',
         description,
@@ -224,17 +224,17 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
         }),
         annotations,
       },
-      ({ schede, modulo }, ctx) => run('lingolex_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede, modulo)).results })),
+      ({ schede, modulo }, ctx) => run('lexcraft_salva_card', ctx, async (caller) => data({ esiti: (await save(caller, schede, modulo)).results })),
     );
   }
 
   server.registerTool(
-    'lingolex_le_mie_card',
+    'lexcraft_le_mie_card',
     {
       title: 'Le mie schede di Learn',
       description:
         `Le schede di studio dell’utente in breve, le più recenti prima, filtrabili per materia e stato (${CARDS_PER_PAGE} per pagina). ` +
-        'Risposta e spiegazione con lingolex_leggi_card.',
+        'Risposta e spiegazione con lexcraft_leggi_card.',
       inputSchema: z.object({
         materia: z.enum(MATERIE).optional(),
         stato: z.enum(STATI).optional(),
@@ -243,7 +243,7 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ materia, stato, pagina }, ctx) =>
-      run('lingolex_le_mie_card', ctx, async (caller) => {
+      run('lexcraft_le_mie_card', ctx, async (caller) => {
         const query = new URLSearchParams({ limit: String(CARDS_PER_PAGE), offset: String(((pagina ?? 1) - 1) * CARDS_PER_PAGE) });
         if (materia) query.set('materia', materia);
         if (stato) query.set('stato', stato);
@@ -253,15 +253,15 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
   );
 
   server.registerTool(
-    'lingolex_leggi_card',
+    'lexcraft_leggi_card',
     {
       title: 'Leggi schede di Learn',
-      description: 'Da 1 a 10 schede dell’utente per intero, con domanda, risposta, spiegazione e ancore (gli id da lingolex_le_mie_card).',
+      description: 'Da 1 a 10 schede dell’utente per intero, con domanda, risposta, spiegazione e ancore (gli id da lexcraft_le_mie_card).',
       inputSchema: z.object({ schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ schede }, ctx) =>
-      run('lingolex_leggi_card', ctx, async (caller) => {
+      run('lexcraft_leggi_card', ctx, async (caller) => {
         const { found, missing } = await readCards(config, caller, [...new Set(schede)]);
         if (found.length === 0) throw new ToolError(`Schede non trovate: ${missing.join(', ')}.`);
         return data({ schede: found, non_trovate: missing });
@@ -269,17 +269,17 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
   );
 
   server.registerTool(
-    'lingolex_elimina_card',
+    'lexcraft_elimina_card',
     {
       title: 'Elimina schede di Learn',
       description:
-        `Sposta nel cestino da 1 a 10 schede dell’utente (gli id da lingolex_le_mie_card), solo bozze o archiviate: una scheda proposta alla community non si elimina. ` +
-        `Prima chiede conferma all’utente con una finestra che il modello non può compilare; le schede restano ripristinabili da VisuaLex per ${TRASH_DAYS} giorni.`,
+        `Sposta nel cestino da 1 a 10 schede dell’utente (gli id da lexcraft_le_mie_card), solo bozze o archiviate: una scheda proposta alla community non si elimina. ` +
+        `Prima chiede conferma all’utente con una finestra che il modello non può compilare; le schede restano ripristinabili da LexCraft per ${TRASH_DAYS} giorni.`,
       inputSchema: z.object({ schede: z.array(z.string().min(1).max(64)).min(1).max(10).describe('Gli id delle schede') }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     ({ schede }, ctx) =>
-      run('lingolex_elimina_card', ctx, async (caller) => {
+      run('lexcraft_elimina_card', ctx, async (caller) => {
         if (!caller.scopes.includes(DELETE_SCOPE)) throw new ToolError(NO_PERMISSION);
         if (!asker.canAsk(ctx, server)) throw new ToolError(CANNOT_ASK);
         const stale = asker.stale(ctx);
@@ -298,13 +298,13 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
         // The confirmation is of exactly these cards, in this order, under this text.
         const cardIds = found.map((card) => card.id);
         const unconfirmed = unlessConfirmed(
-          await asker.confirm(ctx, server, { tool: 'lingolex_elimina_card', args: { schede }, ids: cardIds, message: cardDeletionMessage(found.map(cardLine)) }),
+          await asker.confirm(ctx, server, { tool: 'lexcraft_elimina_card', args: { schede }, ids: cardIds, message: cardDeletionMessage(found.map(cardLine)) }),
         );
         if (unconfirmed) return unconfirmed;
         const moved = await callApi<{ moved: string[]; notFound: string[]; notDeletable: string[] }>(config, caller, DELETE_SCOPE, '/lingo/cards/trash', {
           method: 'POST',
           body: { cardIds },
-          unreachable: 'VisuaLex non ha risposto e non so se l’eliminazione è avvenuta: controlla il cestino di VisuaLex prima di riprovare.',
+          unreachable: 'LexCraft non ha risposto e non so se l’eliminazione è avvenuta: controlla il cestino di LexCraft prima di riprovare.',
         });
         return data({
           spostate_nel_cestino: moved.moved.length,

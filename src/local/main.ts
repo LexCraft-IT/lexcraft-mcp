@@ -46,7 +46,7 @@ function readToken(): string {
 const token = readToken();
 const address = process.env.LEXCRAFT_MCP_ADDRESS ?? '';
 if (!TOKEN.test(token) || !address) {
-  process.stderr.write('[lexcraft-work] the connection\'s token or address is missing or unreadable: connect this application again from LexCraft\'s Settings\n');
+  process.stderr.write('[lexcraft-app] the connection\'s token or address is missing or unreadable: connect this application again from LexCraft\'s Settings\n');
   process.exit(1);
 }
 
@@ -87,7 +87,7 @@ const handle = serveStdio(
     return buildLocalServer({ core, access: await access(), asker, log, options: { requestState: { verify: confirmations.verify } } });
   },
   {
-    onerror: (error) => log(`[lexcraft-work] ${error.name}`),
+    onerror: (error) => log(`[lexcraft-app] ${error.name}`),
     // The server announces nothing: no stream to listen on.
     maxSubscriptions: 0,
   },

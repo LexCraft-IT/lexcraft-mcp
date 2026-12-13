@@ -13,7 +13,7 @@ describe('the cost of a dossier on the fixed case (scripts/costo-dossier.mjs)', 
   it('takes one call after D8 S1, with the list and the notes, and answers only the rows that did not enter', async () => {
     const after: Cost = await measure('dopo');
     expect(after.calls).toBe(1);
-    expect(after.results.map((r) => [r.name, r.isError])).toEqual([['omnilex_crea_dossier', false]]);
+    expect(after.results.map((r) => [r.name, r.isError])).toEqual([['lexcraft_crea_dossier', false]]);
     const answer = JSON.parse(after.results[0].text);
     expect(answer.entrate).toEqual({ norme: 7, sentenze: 0, note: 8 });
     // The nineteen whole acts, each as it was written in the call.
