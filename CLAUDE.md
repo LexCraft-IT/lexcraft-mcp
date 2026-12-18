@@ -93,7 +93,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   The `instructions` (`SERVER_INSTRUCTIONS` in `src/build.ts`, under 600
   characters) say what the server is for, that a dossier is one `lexcraft_crea_dossier` call
   with the norms and decisions in words and the notes, without checking the
-  references with other tools first (VisuaLex checks them at the source), and that
+  references with other tools first (LexCraft checks them at the source), and that
   reading sources outside a dossier is another server's job — so a client with
   both does not bounce. While the traces are on, one more line is appended (`TRACES_INSTRUCTIONS`, still under 600 in all): the
   instructions never name a tool the server lacks.
@@ -130,7 +130,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   motivo, candidati? }] }`, plus `note_non_entrate: [{ nota, motivo }]` and `errore` when they apply; `riga` is the
   input string **byte for byte** (never trimmed: mcp-legal-it subtracts it from its list), `motivo` one of non
   riconosciuto, inesistente, ambiguo (with at most three `candidati`, the decisions route's `candidates`), non
-  verificabile (a court VisuaLex cannot read too), già presente; no text, no citation; a row written exactly as one that
+  verificabile (a court LexCraft cannot read too), già presente; no text, no citation; a row written exactly as one that
   entered is not reported. Once the dossier exists nothing is thrown (its id must reach the model, or a retry makes a
   second dossier): a step refused whole goes in `errore` and the others still run. A route that gave **no answer**
   (`NoAnswer` in `src/errors.ts`: the request failed or timed out, or a gateway answered 502/504; the norms route has no
@@ -230,7 +230,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
 - **An entry's text and the glosses** (`src/tools/glosses.ts`; D7b, spec
   `docs/superpowers/specs/2026-10-23-mcp-next-tools-design.md` §8; D8,
   `docs/superpowers/specs/2026-10-29-d8-glosses-design.md`) — `lexcraft_leggi_testo_voce` (an entry's text in parts, as
-  VisuaLex shows it, and the glosses this application proposed still to validate; for a norm, the server adds
+  LexCraft shows it, and the glosses this application proposed still to validate; for a norm, the server adds
   Normattiva's update notes after `testo`, on every part, as `note_aggiornamento` (absent when the text already holds
   them, as for the codes), and `avviso_note` when some could not be read — never inside the text, G-386; `avviso_testo_parziale` when the
   text is one part of an article Normattiva splits, G-387, naming the part served for one stored as an entry; scope
@@ -242,7 +242,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   `dossier:write` for the general gloss) is listed only when `apps/server`'s public `GET /features` says
   `assistantGlosses: true` and `assistantPassages: true` (the server's route needs both), asked through `src/features.ts` (a 2025 session once, at its start; the new leg once a minute at most; closed when it cannot say). No tool proposes
   coloured passages any more: `lexcraft_evidenzia_passaggi_dossier` is gone (D8, owners, 29 October 2026), highlighting
-  is the user's gesture. No tool confirms, validates, edits or removes a gloss: the user does, in VisuaLex. A
+  is the user's gesture. No tool confirms, validates, edits or removes a gloss: the user does, in LexCraft. A
   connection made before `dossier:text` existed is asked to sign in again for it (the step-up challenge).
 - **LingoLex cards** (`src/tools/cards.ts`; second-round spec §6) —
   `lexcraft_schema_card` (the card's shape and the anchoring rules, as text),
