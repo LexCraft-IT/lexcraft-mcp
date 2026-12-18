@@ -362,7 +362,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'work_crea_evento', title: 'Crea un evento', kind: 'write',
     description: 'Un’udienza, un termine o una verifica in un procedimento; la data o un’origine con una regola. Nasce da fare (status to_do) o in bozza (draft): un evento già avvenuto si crea e poi si chiude con work_esito_evento (fatto, o tenuta per un’udienza).',
-    input: { procedimento: proceeding, dati: dati(EVENT_FIELDS, 'title e type (hearing|deadline|check) obbligatori; date oppure origin con rule; status solo to_do o draft.') },
+    input: { procedimento: proceeding, dati: dati(EVENT_FIELDS, 'title e type (hearing|deadline|check) obbligatori; date oppure origin con rule, oppure nessuno dei due (evento «Senza data»); status solo to_do o draft.') },
     to: (a) => ({ method: 'POST', path: '/events', body: { ...fieldsOf(a), proceeding: a.procedimento } }),
   },
   {
