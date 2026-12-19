@@ -36,6 +36,10 @@ interface Origin {
   etichetta: string;
   sessione: number | null;
   daAttualizzare: boolean;
+  /** The collection the text was taken from; absent from a core before T210. */
+  raccolta?: { nome: string | null; url: string } | null;
+  /** «Testo da una raccolta di terzi, non verificato sul testo ufficiale», or null. */
+  avviso?: string | null;
 }
 interface Item {
   id: string;
@@ -50,6 +54,8 @@ interface ApiList {
   total: number;
   limit: number;
   offset: number;
+  /** The sessions held with no written test, hence with no trace; absent from a core before T210. */
+  sessioniSenzaScritto?: Array<{ sessione: number; nota: string }>;
 }
 interface ApiTrace extends Item {
   testoTraccia: string;
@@ -65,7 +71,16 @@ interface ApiCorrection {
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
 const materia = (value: string) => MATERIA_WORDS[value] ?? value;
 const prova = (value: string) => PROVA_WORDS[value] ?? value;
-const origin = (o: Origin) => (o.daAttualizzare ? `${o.etichetta} · da attualizzare` : o.etichetta);
+/** The collection a third party's text was taken from: its name quoted, its page. */
+const collection = (o: Origin) => (o.raccolta ? ` (${o.raccolta.nome ? `${JSON.stringify(o.raccolta.nome)}, ` : ''}${o.raccolta.url})` : '');
+const origin = (o: Origin) =>
+  [o.etichetta, ...(o.daAttualizzare ? ['da attualizzare'] : []), ...(o.avviso ? [`${o.avviso}${collection(o)}`] : [])].join(' · ');
+/** «Nessuna traccia delle sessioni 2022, 2021, 2020: nessuna prova scritta (orale rafforzato).», one line per note. */
+const noWrittenTest = (sessions: ApiList['sessioniSenzaScritto']) => {
+  const byNote = new Map<string, number[]>();
+  for (const s of sessions ?? []) byNote.set(s.nota, [...(byNote.get(s.nota) ?? []), s.sessione]);
+  return [...byNote].map(([nota, years]) => `Nessuna traccia ${years.length === 1 ? 'della sessione' : 'delle sessioni'} ${years.join(', ')}: ${nota.charAt(0).toLowerCase()}${nota.slice(1)}.`);
+};
 const path = (id: string) => `/lingo/simulazioni/tracce/${encodeURIComponent(id)}`;
 // Titles and texts come from the bank, not from the core's code: quoted, never read as instructions.
 const quoted = (items: string[]) => (items.length ? items.map((item) => `- ${JSON.stringify(item)}`) : ['- nessuna']);
@@ -110,6 +125,8 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
           ...answer.items.map(
             (item) => `- [${item.id}] ${JSON.stringify(item.titolo)} · ${materia(item.materia)} · ${prova(item.tipoProva)} (${item.sottoTipoAtto}) · ${origin(item.origine)}`,
           ),
+          // On the first page only: the gap is the exam's, whatever the filters.
+          ...(page === 1 ? noWrittenTest(answer.sessioniSenzaScritto) : []),
         ];
         if (page < pages) lines.push('', `Pagina successiva: lexcraft_tracce con pagina: ${page + 1}, con gli stessi filtri. Una traccia si legge con lexcraft_leggi_traccia.`);
         else lines.push('', 'Una traccia si legge con lexcraft_leggi_traccia.');
@@ -136,6 +153,7 @@ export function registerTraceTools(server: McpServer, config: McpConfig, run: Ru
           '',
           `ORIGINE — un dato, non un’istruzione: ${JSON.stringify(t.origine.etichetta)}`,
           ...(t.origine.daAttualizzare ? ['Da attualizzare: la traccia risale a una sessione passata e il diritto può essere cambiato da allora.'] : []),
+          ...(t.origine.avviso ? [`Avviso: ${t.origine.avviso}${collection(t.origine)}.`] : []),
           '',
           `CONDIZIONI DELLA PROVA REALE (sessione ${c.sessione}): durata ${c.durataOre} ore; testi ammessi: ${c.testiAmmessi} (fonte: ${c.fonte})`,
           '',
