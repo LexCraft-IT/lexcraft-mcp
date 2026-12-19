@@ -71,8 +71,9 @@ interface ApiCorrection {
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
 const materia = (value: string) => MATERIA_WORDS[value] ?? value;
 const prova = (value: string) => PROVA_WORDS[value] ?? value;
-/** The collection a third party's text was taken from: its name quoted, its page. */
-const collection = (o: Origin) => (o.raccolta ? ` (${o.raccolta.nome ? `${JSON.stringify(o.raccolta.nome)}, ` : ''}${o.raccolta.url})` : '');
+/** The collection a third party's text was taken from: its name and its page, both quoted as data. */
+const collection = (o: Origin) =>
+  o.raccolta ? ` (${o.raccolta.nome ? `${JSON.stringify(o.raccolta.nome)}, ` : ''}${JSON.stringify(o.raccolta.url)})` : '';
 const origin = (o: Origin) =>
   [o.etichetta, ...(o.daAttualizzare ? ['da attualizzare'] : []), ...(o.avviso ? [`${o.avviso}${collection(o)}`] : [])].join(' · ');
 /** «Nessuna traccia delle sessioni 2022, 2021, 2020: nessuna prova scritta (orale rafforzato).», one line per note. */

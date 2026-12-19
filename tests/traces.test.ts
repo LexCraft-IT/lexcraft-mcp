@@ -138,7 +138,7 @@ describe('lexcraft_tracce', () => {
     env.stub.traces = [trace('t9', { fonteTraccia: 'sessione_2015', origine: THIRD_PARTY })];
     const line = text(await call('lexcraft_tracce')).split('\n').find((l) => l.includes('[t9]'))!;
     expect(line).toContain(
-      'Esame di avvocato, sessione 2015 · da attualizzare · Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", https://example.test/raccolta)',
+      'Esame di avvocato, sessione 2015 · da attualizzare · Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", "https://example.test/raccolta")',
     );
   });
 
@@ -212,10 +212,10 @@ describe('a text from a third-party collection', () => {
     env.stub.traces = [trace('t9', { fonteTraccia: 'sessione_2015', origine: THIRD_PARTY })];
     const read = text(await call('lexcraft_leggi_traccia', { traccia: 't9' }));
     expect(read).toContain(
-      'Avviso: Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", https://example.test/raccolta).',
+      'Avviso: Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", "https://example.test/raccolta").',
     );
     const correction = text(await call('lexcraft_correggi_traccia', { traccia: 't9' }));
-    expect(correction).toContain('Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", https://example.test/raccolta)');
+    expect(correction).toContain('Testo da una raccolta di terzi, non verificato sul testo ufficiale ("[PROVA] Raccolta", "https://example.test/raccolta")');
   });
 
   it('adds nothing for an official text', async () => {
