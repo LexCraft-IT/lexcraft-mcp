@@ -61,6 +61,8 @@ export interface Stub {
   courses: StubCourse[];
   /** The bank of exam traces, as `GET /lingo/simulazioni/tracce` answers it (invented traces only). */
   traces: StubTrace[];
+  /** The list's `sessioniSenzaScritto`; left out of the answer when undefined, as a core before T210 does. */
+  tracesNoWritten?: Array<{ sessione: number; nota: string }>;
   /** Whether the user accepted the declaration `MATERIALE_STUDIO`: until then creating a course is a 409. */
   declarationAccepted: boolean;
 }
@@ -69,6 +71,8 @@ export interface StubTraceOrigin {
   etichetta: string;
   sessione: number | null;
   daAttualizzare: boolean;
+  raccolta?: { nome: string | null; url: string } | null;
+  avviso?: string | null;
 }
 
 export interface StubTrace {
@@ -190,7 +194,8 @@ export async function startStubs() {
         (t) => t.attiva !== false && (!q.materia || t.materia === q.materia) && (!q.tipoProva || t.tipoProva === q.tipoProva) && (!q.sottoTipoAtto || t.sottoTipoAtto === q.sottoTipoAtto),
       );
       const items = rows.slice(offset, offset + limit).map(({ testoTraccia: _t, attiva: _a, chiave: _c, ...item }) => item);
-      return void res.json({ items, total: rows.length, limit, offset });
+      const noWritten = stub.tracesNoWritten ? { sessioniSenzaScritto: stub.tracesNoWritten } : {};
+      return void res.json({ items, total: rows.length, limit, offset, ...noWritten });
     }
     const trace = path.match(/^\/lingo\/simulazioni\/tracce\/([^/]+)(\/correzione)?$/);
     if (req.method === 'GET' && trace) {
