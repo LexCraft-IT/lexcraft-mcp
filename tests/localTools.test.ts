@@ -63,3 +63,13 @@ describe('the local tools, as an AI application seeding Work uses them', () => {
     expect(checkArguments(tool('work_agenda'), { vista: 'settimana' })).toBeNull();
   });
 });
+
+describe('the local instructions (T214)', () => {
+  // «Studio e Learn stanno in LexCraft (web)» made an AI tell the lawyer that opening a decision needed the web and an
+  // online sign-in: the app reads the sources itself.
+  it('never send the lawyer to the web for norms and decisions', async () => {
+    const { LOCAL_INSTRUCTIONS } = await import('../src/local/server');
+    expect(LOCAL_INSTRUCTIONS).not.toMatch(/stanno in LexCraft \(web\)/);
+    expect(LOCAL_INSTRUCTIONS).toMatch(/anche senza account online/);
+  });
+});
