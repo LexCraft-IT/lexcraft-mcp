@@ -59,7 +59,7 @@ export interface ToolDef {
    */
   then?: (args: Record<string, unknown>, first: CoreAnswer) => CoreRequest | { fail: string };
   /** How the answer is given, each string a block of its own; absent: the app's JSON. */
-  show?: (body: unknown) => string[];
+  show?: (body: unknown, args: Record<string, unknown>) => string[];
 }
 
 // --- Patterns: what a code or an id looks like (lexcraft-core `src/work/validation.ts`) ---------------------------

@@ -176,6 +176,48 @@ describe('the local MCP, over stdio', () => {
     expect(text(result)).toBe('Le fonti sul computer si stanno avviando: riprova tra qualche secondo.');
   }, 30_000);
 
+  it('sends each source tool\'s fields as the Python API reads them (T214)', async () => {
+    full.answers.set('POST /fetch_rassegne_indice', { status: 200, body: { volume: { id: 3, anno: 2023, archivio: 'civile', numero: 1, titolo: 'Rassegna civile 2023' }, parti: [] } });
+    const client = await connect(socket);
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ['lexcraft_giurisprudenza_ue', { celex: '32016R0679', articolo: '82' }],
+      ['lexcraft_cerca_sentenze', { norma: { tipo_atto: 'codice civile', numero_articolo: '2043' }, anno_dal: 2022 }],
+      ['lexcraft_leggi_sentenza', { corte: 'tar', numero: 120, anno: 2024, sede: 'roma', tipo: 'sentenza' }],
+      ['lexcraft_cerca_provvedimenti', { autorita: 'garante_privacy', q: 'videosorveglianza', pagina: 2 }],
+      ['lexcraft_leggi_provvedimento', { autorita: 'garante_privacy', docweb: 9876543 }],
+      ['lexcraft_leggi_provvedimento', { autorita: 'consob', pagina: 'bollettino/2024/avviso-1' }],
+      ['lexcraft_leggi_volumi_massimario', { volume: 3 }],
+    ];
+    for (const [name, args] of calls) expect((await client.callTool({ name, arguments: args })).isError, name).toBeFalsy();
+    expect(full.seen.map((s) => [s.url, s.body])).toEqual([
+      ['/search_eu_case_law', { celex: '32016R0679', articolo: '82' }],
+      ['/search_decisions', { norma: { tipo_atto: 'codice civile', numero_articolo: '2043' }, anno_dal: 2022 }],
+      ['/fetch_decision', { corte: 'tar', numero: 120, anno: 2024, sede: 'roma', tipo: 'sentenza' }],
+      ['/search_measures', { autorita: 'garante_privacy', q: 'videosorveglianza', pagina: 2 }],
+      ['/fetch_measure', { autorita: 'garante_privacy', docweb: 9876543 }],
+      ['/fetch_measure', { autorita: 'consob', pagina: 'bollettino/2024/avviso-1' }],
+      ['/fetch_rassegne_indice', { volume: 3 }],
+    ]);
+  }, 30_000);
+
+  it('refuses before sending what the Python API would refuse: the Garante by another name, a docweb in words, an EU search with no article', async () => {
+    const client = await connect(socket);
+    for (const [name, args] of [
+      ['lexcraft_cerca_provvedimenti', { autorita: 'garante', q: 'x y' }],
+      ['lexcraft_leggi_provvedimento', { autorita: 'garante_privacy', docweb: '9876543' }],
+      ['lexcraft_giurisprudenza_ue', { celex: '32016R0679' }],
+      ['lexcraft_leggi_sentenza', { corte: 'consiglio_di_stato', numero: 1, anno: 2024, provvedimento: 'Sentenza' }],
+    ] as const) expect((await client.callTool({ name, arguments: args })).isError, name).toBe(true);
+    expect(full.seen).toEqual([]);
+  }, 30_000);
+
+  it('reads the Massimario as the online tool does: the volumes, numbered', async () => {
+    full.answers.set('POST /fetch_rassegne_volumi', { status: 200, body: { volumi: [{ id: 3, anno: 2023, archivio: 'civile', numero: 1, titolo: 'Rassegna civile 2023', passi: 120 }] } });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_leggi_volumi_massimario', arguments: {} });
+    expect(text(result)).toContain('Rassegna civile 2023');
+  }, 30_000);
+
   it('says the app\'s refusal in its own words', async () => {
     full.answers.set('PATCH /api/work/practices/P-001', { status: 409, body: { detail: 'La scheda è stata modificata altrove: ricaricarla e riprovare.', error: 'version_conflict' } });
     const result = await (await connect(socket)).callTool({ name: 'work_modifica_pratica', arguments: { pratica: 'P-001', versione: 3, dati: { notes: 'x' } } });

@@ -107,7 +107,7 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
       title: tool.title,
       description: tool.description,
       inputSchema: z.object(tool.input),
-      annotations: { readOnlyHint: readOnly, destructiveHint: tool.kind === 'confirmed', idempotentHint: readOnly, openWorldHint: false },
+      annotations: { readOnlyHint: readOnly, destructiveHint: tool.kind === 'confirmed', idempotentHint: readOnly, openWorldHint: SOURCE_TOOLS.includes(tool) },
     },
     async (args: Record<string, unknown>, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
       let outcome = 'ok';
@@ -157,7 +157,7 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
           answer = await callOne(core, def.name, next);
           if (answer.status >= 400) return failure(refusal(answer));
         }
-        return def.show ? { content: def.show(answer.body).map((block) => ({ type: 'text' as const, text: block })) } : data(answer.body);
+        return def.show ? { content: def.show(answer.body, args).map((block) => ({ type: 'text' as const, text: block })) } : data(answer.body);
       }
       const out: Record<string, unknown> = {};
       for (const [name, request] of Object.entries(planned)) {
