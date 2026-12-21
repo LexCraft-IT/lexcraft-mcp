@@ -118,11 +118,14 @@ describe('the local MCP, over stdio', () => {
     const names = (await (await connect(socket)).listTools()).tools.map((t) => t.name);
     expect(names).toContain('work_cestina');
     expect(names).toContain('work_modifica_regola');
-    expect(names.every((n) => n.startsWith('work_'))).toBe(true);
+    expect(names.every((n) => n.startsWith('work_') || n.startsWith('lexcraft_'))).toBe(true);
+    expect(names).toContain('lexcraft_leggi_norma');
     const reads = (await (await connect(readSocket)).listTools()).tools;
     expect(reads.map((t) => t.name)).toContain('work_leggi_pratica');
     expect(reads.map((t) => t.name)).not.toContain('work_crea_pratica');
     expect(reads.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
+    // The sources are reads: a read-only connection has them all (T214).
+    expect(reads.map((t) => t.name)).toEqual(expect.arrayContaining(['lexcraft_leggi_norma', 'lexcraft_cerca_sentenze', 'lexcraft_leggi_sentenza', 'lexcraft_giurisprudenza_ue', 'lexcraft_leggi_volumi_massimario', 'lexcraft_cerca_provvedimenti', 'lexcraft_leggi_provvedimento']));
   }, 30_000);
 
   it('reads a practice through the app, with its token and the tool\'s name', async () => {
@@ -134,6 +137,43 @@ describe('the local MCP, over stdio', () => {
       'GET /api/work/practices/P-001/parties work_leggi_pratica',
       'GET /api/work/practices/P-001/accounts work_leggi_pratica',
     ]);
+  }, 30_000);
+
+  it('reads a norm in words: the words read first, then the text, at the server\'s root (T214)', async () => {
+    full.answers.set('POST /parse_query', { status: 200, body: { recognized: true, parsed: { act_type: 'codice civile', article: '2043' }, urn: 'urn:nir:stato:regio.decreto:1942-03-16;262:2~art2043' } });
+    full.answers.set('POST /fetch_article_text', { status: 200, body: [{ article_text: 'Qualunque fatto doloso o colposo…', url: 'https://www.normattiva.it/x', norma_data: { urn: 'urn:nir:stato:regio.decreto:1942-03-16;262:2~art2043' } }] });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_leggi_norma', arguments: { riferimento: 'art. 2043 c.c.', alla_data: '2020-01-01' } });
+    expect(text(result)).toContain('Qualunque fatto doloso o colposo');
+    expect(text(result)).toContain('URN: urn:nir:stato:regio.decreto:1942-03-16;262:2~art2043');
+    expect(full.seen.map((s) => `${s.method} ${s.url} ${s.tool}`)).toEqual(['POST /parse_query lexcraft_leggi_norma', 'POST /fetch_article_text lexcraft_leggi_norma']);
+    expect(full.seen[0].body).toEqual({ query: 'art. 2043 c.c.' });
+    expect(full.seen[1].body).toEqual({ act_type: 'codice civile', article: '2043', version_date: '2020-01-01' });
+  }, 30_000);
+
+  it('says why a norm was not read, and asks for nothing more', async () => {
+    full.answers.set('POST /parse_query', { status: 200, body: { recognized: false, parsed: null, ambiguous: [{ name: 'tua', display: 'Testo unico ambientale' }, { name: 'tua', display: 'Testo unico dell’apprendistato' }] } });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_leggi_norma', arguments: { riferimento: 'art. 1 tua' } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('Testo unico ambientale');
+    expect(full.seen).toHaveLength(1);
+  }, 30_000);
+
+  it('searches the case law with only the fields given, and says a source\'s refusal in its words', async () => {
+    full.answers.set('POST /search_decisions', { status: 503, body: { esito: 'fonte_non_raggiungibile' } });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_cerca_sentenze', arguments: { tema: 'danno da perdita di chance', archivio: 'civile' } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe('La fonte non risponde ora: riprova tra poco.');
+    expect(full.seen.map((s) => [s.url, s.body])).toEqual([['/search_decisions', { tema: 'danno da perdita di chance', archivio: 'civile' }]]);
+  }, 30_000);
+
+  it('says the local server\'s own sentence when the sources need the switch or the network', async () => {
+    full.answers.set('POST /fetch_decision', { status: 503, body: { detail: 'Le fonti sul computer si stanno avviando: riprova tra qualche secondo.' } });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_leggi_sentenza', arguments: { corte: 'cassazione', numero: 31310, anno: 2024, archivio: 'civile' } });
+    expect(text(result)).toBe('Le fonti sul computer si stanno avviando: riprova tra qualche secondo.');
   }, 30_000);
 
   it('says the app\'s refusal in its own words', async () => {
