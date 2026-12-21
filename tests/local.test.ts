@@ -71,10 +71,12 @@ const socket = path.join(dir, 'mcp.sock');
 const readSocket = path.join(dir, 'read.sock');
 const fakeSocket = path.join(dir, 'fake.sock');
 const glossSocket = path.join(dir, 'gloss.sock');
+const glossReadSocket = path.join(dir, 'gloss-read.sock');
 const full = fakeApp('full');
 const read = fakeApp('read');
 const fake = fakeApp('full', true);
 const gloss = fakeApp('full', false, true);
+const glossRead = fakeApp('read', false, true);
 const clients: Client[] = [];
 
 beforeAll(async () => {
@@ -82,6 +84,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => read.server.listen(readSocket, resolve));
   await new Promise<void>((resolve) => fake.server.listen(fakeSocket, resolve));
   await new Promise<void>((resolve) => gloss.server.listen(glossSocket, resolve));
+  await new Promise<void>((resolve) => glossRead.server.listen(glossReadSocket, resolve));
 });
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close();
@@ -93,6 +96,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => read.server.close(() => resolve()));
   await new Promise<void>((resolve) => fake.server.close(() => resolve()));
   await new Promise<void>((resolve) => gloss.server.close(() => resolve()));
+  await new Promise<void>((resolve) => glossRead.server.close(() => resolve()));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -534,5 +538,9 @@ describe('the study dossiers on the local MCP (T216)', () => {
     const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd-studio', voce: 'i1', glosse } });
     expect(JSON.parse(text(result))).toMatchObject({ glosse: [{ esito: 'proposta' }] });
     expect(gloss.seen.at(-1)).toMatchObject({ method: 'POST', url: '/api/dossiers/d-studio/items/i1/glosses', body: { glosse } });
+    // A read-only connection reads the marks, never proposes a gloss, glosses on or not.
+    const readOnly = (await (await connect(glossReadSocket)).listTools()).tools.map((t) => t.name);
+    expect(readOnly).toContain('lexcraft_segni_voce');
+    expect(readOnly).not.toContain('lexcraft_glossa_voce');
   }, 30_000);
 });
