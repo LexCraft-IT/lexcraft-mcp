@@ -27,6 +27,7 @@ const DISCONNECTED = 'Questa app AI non è più collegata a LexCraft: ricollegal
 const NO_STUDY_HERE = 'Questa versione di LexCraft non apre ancora i dossier di studio alle app AI: aggiorna l’app.';
 const NO_TICKET = 'LexCraft non ha accettato la conferma: non è stato fatto nulla.';
 const NO_REPLY = 'LexCraft non ha risposto in tempo: riprova tra poco.';
+const CLOSED_MIDWAY = 'LexCraft si è chiusa durante la richiesta e potrebbe averla eseguita: riaprila e controlla con lexcraft_leggi_dossier prima di ripetere.';
 /** The channel's own refusal of a path it does not serve (lexcraft-core `src/local/mcp.ts`). */
 const CHANNEL_NOT_SERVED = 'Non disponibile per le app AI.';
 
@@ -67,8 +68,8 @@ export function studyApi(core: Core): DossierApi {
         answer = await core.call(method, route, { query, body: init.body, tool: toolNow(), ticket, timeoutMs: STUDY_TIMEOUT_MS });
       } catch (error) {
         if (error instanceof NoReply) throw new NoAnswer(init.unreachable ?? NO_REPLY);
-        // The app closed while it was asked: after a write's yes, it may have done it.
-        if (error instanceof AppClosed && method !== 'GET' && init.unreachable) throw new NoAnswer(init.unreachable);
+        // The app went while a write was on its way: it may have done it, so never «not done».
+        if (error instanceof AppClosed && error.midway && method !== 'GET') throw new NoAnswer(init.unreachable ?? CLOSED_MIDWAY);
         throw error;
       }
       const body = (answer.body && typeof answer.body === 'object' ? answer.body : {}) as Record<string, unknown>;

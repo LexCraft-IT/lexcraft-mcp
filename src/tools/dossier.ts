@@ -239,7 +239,7 @@ const isStudy = (d: ApiDossier): boolean => kindOf(d) === 'studio';
 /** Said where a dossier is not found: the practices are the app's, and in the app Work's. */
 const PRACTICES_ELSEWHERE: Record<Surface, string> = {
   web: ' Le pratiche dei clienti non sono qui: stanno in LexCraft (app), sul computer.',
-  app: ' Le pratiche dei clienti non sono qui: si leggono con gli strumenti work_ (work_cerca_pratiche).',
+  app: ' Le pratiche dei clienti non sono qui: si leggono con gli strumenti work_ (work_elenca_pratiche).',
 };
 
 /** The caller's study dossiers: the only ones this server sees. */

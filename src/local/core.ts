@@ -10,10 +10,13 @@ import http from 'node:http';
 
 /** The app is not running (no socket), or stopped while we talked: the tool says to open it (G-718). */
 export class AppClosed extends Error {
-  constructor() {
+  /** It went while a request was on its way (a reset, a broken pipe, the answer cut): that request may have been done. */
+  constructor(readonly midway = false) {
     super('app_closed');
   }
 }
+/** The errors of a connection that was there and went: what was sent may have arrived. */
+const MIDWAY = new Set(['ECONNRESET', 'EPIPE']);
 
 /**
  * What answered on the app's address did not prove it is LexCraft (another program, or on Windows another user of the
@@ -89,10 +92,10 @@ function send(address: string, method: string, path: string, headers: Record<str
         }
         resolve({ status: response.statusCode ?? 0, body });
       });
-      response.on('error', () => reject(new AppClosed()));
+      response.on('error', () => reject(new AppClosed(true)));
     });
     request.on('timeout', () => request.destroy(new NoReply()));
-    request.on('error', (error: NodeJS.ErrnoException) => reject(error instanceof NoReply ? error : error.code && CLOSED.has(error.code) ? new AppClosed() : error));
+    request.on('error', (error: NodeJS.ErrnoException) => reject(error instanceof NoReply ? error : error.code && CLOSED.has(error.code) ? new AppClosed(MIDWAY.has(error.code)) : error));
     if (payload !== undefined) request.write(payload);
     request.end();
   });
