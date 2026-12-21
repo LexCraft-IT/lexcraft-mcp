@@ -44,7 +44,10 @@ confirmation over two calls); plans beside them in
 
 LexCraft's two MCP servers, one package (T170, lexcraft-core's `docs/superpowers/specs/2026-12-13-mcp-web-app-design.md`):
 **LexCraft (web)** (`lexcraft-web`, this entry, online, OAuth): the user's study dossiers and Learn's cards, courses and
-traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices. Every name
+traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices, and
+(T214, lexcraft-core's `2026-12-21-local-mcp-sources-design.md`) the sources' reads in `src/local/sourceTools.ts`, at
+the local server's root (`root: true`), which follow the lawyer's switch «Fonti»: each server serves what its surface
+does, so a lawyer with the app alone connects one server. Every name
 a client reads says LexCraft: the servers, `resource_name`, the tools' `lexcraft_` prefix (`work_` in the app), their
 descriptions and errors (`tests/exchange.names.test.ts`); the code and the repository keep their old names. No aliases
 for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScript process of its own (decision D-037):
