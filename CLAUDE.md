@@ -44,7 +44,10 @@ confirmation over two calls); plans beside them in
 
 LexCraft's two MCP servers, one package (T170, lexcraft-core's `docs/superpowers/specs/2026-12-13-mcp-web-app-design.md`):
 **LexCraft (web)** (`lexcraft-web`, this entry, online, OAuth): the user's study dossiers and Learn's cards, courses and
-traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices. Every name
+traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices, and
+(T214, lexcraft-core's `2026-12-21-local-mcp-sources-design.md`) the sources' reads in `src/local/sourceTools.ts`, at
+the local server's root (`root: true`), which follow the lawyer's switch «Fonti»: each server serves what its surface
+does, so a lawyer with the app alone connects one server. Every name
 a client reads says LexCraft: the servers, `resource_name`, the tools' `lexcraft_` prefix (`work_` in the app), their
 descriptions and errors (`tests/exchange.names.test.ts`); the code and the repository keep their old names. No aliases
 for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScript process of its own (decision D-037):
@@ -152,7 +155,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   words, read and confirmed at their source by `apps/server`'s `POST /dossiers/:id/decisions`;
   the Cassazione, the Corte costituzionale, the Court of Justice and the General Court of the
   Union (by their case), the Consiglio di Stato, the C.G.A.R.S. and the TAR (by kind, and a TAR by
-  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); the measures of two authorities too, the Garante privacy and CONSOB, which the server stores as `provvedimento` entries (one tool for decisions and measures, the owner's decision of 13 October 2026; core design `docs/superpowers/specs/2026-12-12-authorities-soft-law-design.md` §7), a document of an authority with no register number being answered `not_storable`; a court VisuaLex cannot read yet is answered `court_not_supported` with its name, and its
+  its seat, design `docs/superpowers/specs/2026-10-12-administrative-courts-design.md`); the measures of two authorities too, the Garante privacy and CONSOB, which the server stores as `provvedimento` entries (one tool for decisions and measures, the owner's decision of 13 October 2026; core design `docs/superpowers/specs/2026-12-12-authorities-soft-law-design.md` §7), a document of an authority with no register number being answered `not_storable`; a court LexCraft cannot read yet is answered `court_not_supported` with its name, and its
   description tells the model not to fall back to a note; design
   `docs/superpowers/specs/2026-10-12-decisions-mcp-and-eu-courts-design.md` §2; the server's `candidates` is left out of
   its answer, `detail` names them), `lexcraft_aggiungi_nota_dossier` (`note`, 1–10

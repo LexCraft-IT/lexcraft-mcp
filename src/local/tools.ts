@@ -1,3 +1,4 @@
+import type { CoreAnswer } from './core.js';
 import { z } from 'zod';
 
 /**
@@ -22,7 +23,10 @@ export type ToolKind = 'read' | 'write' | 'confirmed' | 'file';
 
 export interface CoreRequest {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  /** Under `/api/work`, unless `root`. */
   path: string;
+  /** A path of the server's root: the sources' reads (`sourceTools.ts`), never under `/api/work`. */
+  root?: boolean;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
 }
@@ -49,8 +53,13 @@ export interface ToolDef {
   question?: (args: Record<string, unknown>, stored?: unknown) => string;
   /** The row to read before asking, so the question can say what it is. */
   look?: (args: Record<string, unknown>) => CoreRequest | null;
+  /**
+   * A second request made from the first one's answer (a norm: read the words, then fetch the text), or the sentence
+   * that says why there is none. Only with a single `to`.
+   */
+  then?: (args: Record<string, unknown>, first: CoreAnswer) => CoreRequest | { fail: string };
   /** How the answer is given, each string a block of its own; absent: the app's JSON. */
-  show?: (body: unknown) => string[];
+  show?: (body: unknown, args: Record<string, unknown>) => string[];
 }
 
 // --- Patterns: what a code or an id looks like (lexcraft-core `src/work/validation.ts`) ---------------------------

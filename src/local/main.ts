@@ -69,14 +69,15 @@ const asker: Asker = {
 
 const core: Core = socketCore(address, token);
 
-/** What this connection may do, as the lawyer chose it; unknown while the app is closed. */
-async function access(): Promise<'full' | 'read' | null> {
+/** What this connection may do, as the lawyer chose it, and whether the app has the glosses on; unknown while it is closed. */
+async function connectionState(): Promise<{ access: 'full' | 'read' | null; glosses: boolean }> {
   try {
     const answer = await core.call('GET', '/__lexcraft/mcp/connection');
-    const value = (answer.body as { access?: unknown } | null)?.access;
-    return value === 'read' || value === 'full' ? value : null;
+    const body = answer.body as { access?: unknown; glosses?: unknown } | null;
+    const value = body?.access;
+    return { access: value === 'read' || value === 'full' ? value : null, glosses: body?.glosses === true };
   } catch {
-    return null;
+    return { access: null, glosses: false };
   }
 }
 
@@ -84,7 +85,7 @@ const log = (line: string) => void process.stderr.write(`${line}\n`);
 const handle = serveStdio(
   async () => {
     // The state of a confirmation over two calls is verified before any tool sees it (`confirmation.ts`).
-    return buildLocalServer({ core, access: await access(), asker, log, options: { requestState: { verify: confirmations.verify } } });
+    return buildLocalServer({ core, ...(await connectionState()), asker, log, options: { requestState: { verify: confirmations.verify } } });
   },
   {
     onerror: (error) => log(`[lexcraft-app] ${error.name}`),
