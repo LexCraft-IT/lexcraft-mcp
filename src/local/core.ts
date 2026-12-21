@@ -25,6 +25,15 @@ export class NotLexCraft extends Error {
   }
 }
 
+/**
+ * The app did not answer in time: it may have done what it was asked. A write's caller must not say it was not done.
+ */
+export class NoReply extends Error {
+  constructor() {
+    super('no_reply');
+  }
+}
+
 export interface CoreAnswer {
   status: number;
   body: unknown;
@@ -37,6 +46,8 @@ export interface CoreCall {
   tool?: string;
   /** The ticket of the user's yes, for a write that needs one. */
   ticket?: string;
+  /** How long to wait for this request, when not `CORE_TIMEOUT_MS` (a dossier's decisions can take minutes). */
+  timeoutMs?: number;
 }
 
 export interface Core {
@@ -80,8 +91,8 @@ function send(address: string, method: string, path: string, headers: Record<str
       });
       response.on('error', () => reject(new AppClosed()));
     });
-    request.on('timeout', () => request.destroy(new Error('timeout')));
-    request.on('error', (error: NodeJS.ErrnoException) => reject(error.code && CLOSED.has(error.code) ? new AppClosed() : error));
+    request.on('timeout', () => request.destroy(new NoReply()));
+    request.on('error', (error: NodeJS.ErrnoException) => reject(error instanceof NoReply ? error : error.code && CLOSED.has(error.code) ? new AppClosed() : error));
     if (payload !== undefined) request.write(payload);
     request.end();
   });
@@ -116,7 +127,7 @@ export function socketCore(address: string, token: string, timeoutMs = CORE_TIME
       }
       if (options.tool) headers['x-lexcraft-tool'] = options.tool;
       if (options.ticket) headers['x-lexcraft-confirmation'] = options.ticket;
-      return send(address, method, `${path}${queryString(options.query)}`, headers, payload, timeoutMs);
+      return send(address, method, `${path}${queryString(options.query)}`, headers, payload, options.timeoutMs ?? timeoutMs);
     },
   };
 }
