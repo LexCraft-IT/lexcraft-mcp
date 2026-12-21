@@ -90,8 +90,12 @@ export async function callApi<T>(
   }
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (response.ok) return body as T;
+  return refuseAnswer(response.status, body, init, path);
+}
 
-  switch (response.status) {
+/** What the API's refusal means for the model, thrown: a `ToolError`, or `NoAnswer` when it may have done it. */
+export function refuseAnswer(status: number, body: Record<string, unknown>, init: NonNullable<Parameters<typeof callApi>[4]>, path: string): never {
+  switch (status) {
     case 401:
       throw new ToolError('Il collegamento con LexCraft è stato revocato o è scaduto: ricollega l’applicazione.');
     case 403:
@@ -132,7 +136,7 @@ export async function callApi<T>(
       // A gateway in front of the server gave up: the server may still be at it.
       throw new NoAnswer(init.unreachable ?? 'LexCraft non ha risposto in tempo: riprova tra poco.');
     default:
-      console.error(`[mcp] API answered ${response.status} on ${init.method ?? 'GET'} ${path.split('?')[0]}`);
+      console.error(`[mcp] API answered ${status} on ${init.method ?? 'GET'} ${path.split('?')[0]}`);
       throw new ToolError('LexCraft ha avuto un problema: riprova tra poco.');
   }
 }

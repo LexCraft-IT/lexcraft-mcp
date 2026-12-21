@@ -32,7 +32,7 @@ const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
 /** The app's local server, as far as the MCP sees it; `impostor`: something else holding the address. */
 function fakeApp(access: 'full' | 'read', impostor = false) {
   const seen: Seen[] = [];
-  const answers = new Map<string, { status: number; body: unknown }>();
+  const answers = new Map<string, { status: number; body: unknown; drop?: boolean; noTicket?: boolean }>();
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk) => (raw += chunk));
@@ -54,9 +54,11 @@ function fakeApp(access: 'full' | 'read', impostor = false) {
       if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { detail: 'no' });
       if (url === '/__lexcraft/mcp/connection') return send(200, { access });
       seen.push({ method: req.method ?? '', url, tool: req.headers['x-lexcraft-tool'] as string | undefined, ticket: req.headers['x-lexcraft-confirmation'] as string | undefined, body });
-      if (url === '/__lexcraft/mcp/events') return body?.step === 'confirm_accepted' && body.path ? send(200, { ticket: TICKET }) : send(204);
-      if ((req.method === 'DELETE' || url.startsWith('/api/work/rules')) && req.method !== 'GET' && req.headers['x-lexcraft-confirmation'] !== TICKET) return send(428, { detail: 'Serve la conferma.', error: 'confirmation_required' });
+      if (url === '/__lexcraft/mcp/events') return body?.step === 'confirm_accepted' && body.path && !answers.get(`TICKET ${body.path}`)?.noTicket ? send(200, { ticket: TICKET }) : send(204);
+      if ((req.method === 'DELETE' || url.startsWith('/api/work/rules') || /^\/api\/dossiers\/[^/]+\/trash/.test(url)) && req.method !== 'GET' && req.headers['x-lexcraft-confirmation'] !== TICKET) return send(428, { detail: 'Serve la conferma.', error: 'confirmation_required' });
       const known = answers.get(`${req.method} ${url.split('?')[0]}`);
+      // The app going while the request is on its way.
+      if (known?.drop) return void req.socket.destroy();
       if (known) return send(known.status, known.body);
       send(200, { ok: true, url });
     });
@@ -386,5 +388,120 @@ describe('the local MCP, over stdio', () => {
     expect((await client.listTools()).tools.length).toBeGreaterThan(40);
     const result = await client.callTool({ name: 'work_panoramica', arguments: {} });
     expect(text(result)).toBe('LexCraft è chiusa: aprila e riprova.');
+  }, 30_000);
+});
+
+describe('the study dossiers on the local MCP (T216)', () => {
+  const STUDY = { id: 'd-studio', name: '[PROVA] Responsabilità', kind: 'studio', items: [{ id: 'i1', item_type: 'norm', title: 'Art. 2043', citation: 'art. 2043 c.c.', content: null }] };
+  const PRACTICE = { id: 'd-pratica', name: '[PROVA] Rossi c. Bianchi', kind: 'lavoro', items: [] };
+
+  it('lists the online server\'s dossier tools, the reads only to a read-only connection, and no account\'s quota', async () => {
+    const names = (await (await connect(socket)).listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining([
+      'lexcraft_elenca_dossier', 'lexcraft_leggi_dossier', 'lexcraft_crea_dossier', 'lexcraft_aggiungi_norme_dossier',
+      'lexcraft_aggiungi_sentenze_dossier', 'lexcraft_aggiungi_nota_dossier', 'lexcraft_leggi_testo_voce',
+      'lexcraft_elimina_voci_dossier', 'lexcraft_elimina_dossier',
+    ]));
+    expect(names).not.toContain('lexcraft_stato_account');
+    const reads = (await (await connect(readSocket)).listTools()).tools.map((t) => t.name);
+    expect(reads).toEqual(expect.arrayContaining(['lexcraft_elenca_dossier', 'lexcraft_leggi_dossier', 'lexcraft_leggi_testo_voce']));
+    expect(reads).not.toContain('lexcraft_crea_dossier');
+    expect(reads).not.toContain('lexcraft_elimina_dossier');
+  }, 30_000);
+
+  it('lists the study dossiers through the app\'s channel, never a practice, and never sends the lawyer to the web', async () => {
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY, PRACTICE] });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
+    expect(JSON.parse(text(result))).toEqual([{ id: 'd-studio', nome: '[PROVA] Responsabilità', tipo: 'studio', voci: 1 }]);
+    expect(full.seen.at(-1)).toMatchObject({ method: 'GET', url: '/api/dossiers', tool: 'lexcraft_elenca_dossier' });
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'lexcraft_elenca_dossier');
+    expect(tool?.description).not.toMatch(/LexCraft \(web\)/);
+    // A practice named by the AI is not found here: it is Work's.
+    const missing = await client.callTool({ name: 'lexcraft_leggi_dossier', arguments: { dossier: 'd-pratica' } });
+    expect(missing.isError).toBe(true);
+    expect(text(missing)).toMatch(/work_elenca_pratiche/);
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('work_elenca_pratiche');
+  }, 30_000);
+
+  it('makes a study dossier with norms in words, checked by the app', async () => {
+    full.answers.set('POST /api/dossiers', { status: 201, body: { id: 'd-new', name: '[PROVA] Nuovo', kind: 'studio' } });
+    full.answers.set('POST /api/dossiers/d-new/norms', { status: 200, body: { results: [{ outcome: 'added', itemId: 'n1', display: 'Art. 2043' }, { outcome: 'unavailable' }] } });
+    const result = await (await connect(socket)).callTool({ name: 'lexcraft_crea_dossier', arguments: { nome: '[PROVA] Nuovo', riferimenti: ['art. 2043 c.c.', 'art. 99999 c.c.'] } });
+    expect(JSON.parse(text(result))).toMatchObject({ dossier: { id: 'd-new', tipo: 'studio' }, entrate: { norme: 1 }, non_entrate: [{ riga: 'art. 99999 c.c.', motivo: 'non verificabile' }] });
+    const writes = full.seen.filter((s) => s.method === 'POST');
+    expect(writes.map((s) => s.url)).toEqual(['/api/dossiers', '/api/dossiers/d-new/norms']);
+    expect(writes[0].body).toEqual({ name: '[PROVA] Nuovo', kind: 'studio' });
+    expect(writes[1]).toMatchObject({ tool: 'lexcraft_crea_dossier', body: { references: ['art. 2043 c.c.', 'art. 99999 c.c.'] } });
+  }, 30_000);
+
+  it('says the app\'s refusal in its words: the switch, a read-only connection, an app without the study routes', async () => {
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    full.answers.set('GET /api/dossiers/d-studio/items/i1/text', { status: 503, body: { detail: 'Le fonti sul computer si stanno avviando: riprova tra qualche secondo.' } });
+    const client = await connect(socket);
+    const answer = await client.callTool({ name: 'lexcraft_leggi_testo_voce', arguments: { dossier: 'd-studio', voce: 'i1' } });
+    expect(text(answer)).toBe('Le fonti sul computer si stanno avviando: riprova tra qualche secondo.');
+    expect(full.seen.at(-1)).toMatchObject({ url: '/api/dossiers/d-studio/items/i1/text?parte=1' });
+    full.answers.set('GET /api/dossiers', { status: 404, body: { detail: 'Non disponibile per le app AI.' } });
+    const older = await client.callTool({ name: 'lexcraft_elenca_dossier', arguments: {} });
+    expect(text(older)).toMatch(/aggiorna l’app/);
+  }, 30_000);
+
+  it('sends entries to the trash only after the yes, with the app\'s ticket for that one request', async () => {
+    asked.length = 0;
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    full.answers.set('POST /api/dossiers/d-studio/trash-items', { status: 200, body: { moved: ['i1'], notFound: [] } });
+    const result = await (await connect(socket)).callTool({ name: 'lexcraft_elimina_voci_dossier', arguments: { dossier: 'd-studio', voci: ['i1'] } });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(text(result))).toMatchObject({ spostate_nel_cestino: 1 });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/art\. 2043 c\.c\./);
+    const writes = full.seen.filter((s) => s.method === 'POST');
+    expect(writes.at(-2)).toMatchObject({ url: '/__lexcraft/mcp/events', body: { step: 'confirm_accepted', tool: 'lexcraft_elimina_voci_dossier', method: 'POST', path: '/api/dossiers/d-studio/trash-items' } });
+    expect(writes.at(-1)).toMatchObject({ url: '/api/dossiers/d-studio/trash-items', ticket: TICKET, body: { itemIds: ['i1'] } });
+  }, 30_000);
+
+  it('moves nothing when the user says no, and the app records it', async () => {
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    const result = await (await connect(socket, 'decline')).callTool({ name: 'lexcraft_elimina_dossier', arguments: { dossier: 'd-studio' } });
+    expect(text(result)).toMatch(/Nulla è stato eliminato/);
+    expect(full.seen.some((s) => s.url.endsWith('/trash'))).toBe(false);
+    expect(full.seen.at(-1)?.body).toEqual({ step: 'confirm_declined', tool: 'lexcraft_elimina_dossier' });
+  }, 30_000);
+
+  it('never says rows did not enter when the app went while adding them: they may be there', async () => {
+    full.answers.set('POST /api/dossiers', { status: 201, body: { id: 'd-new', name: '[PROVA] Nuovo', kind: 'studio' } });
+    full.answers.set('POST /api/dossiers/d-new/norms', { status: 0, body: null, drop: true });
+    const result = await (await connect(socket)).callTool({ name: 'lexcraft_crea_dossier', arguments: { nome: '[PROVA] Nuovo', riferimenti: ['art. 2043 c.c.'] } });
+    const answer = JSON.parse(text(result));
+    expect(answer).toMatchObject({ dossier: { id: 'd-new' }, non_entrate: [], in_sospeso: ['norme'] });
+    expect(answer.errore).toMatch(/non crearlo di nuovo/);
+  }, 30_000);
+
+  it('sends a whole dossier to the trash after the yes, with what the lawyer saw', async () => {
+    full.answers.set('GET /api/dossiers', { status: 200, body: [{ ...STUDY, task_count: 2 }] });
+    full.answers.set('POST /api/dossiers/d-studio/trash', { status: 200, body: { itemCount: 1, taskCount: 2 } });
+    const result = await (await connect(socket)).callTool({ name: 'lexcraft_elimina_dossier', arguments: { dossier: 'd-studio' } });
+    expect(JSON.parse(text(result))).toMatchObject({ dossier_nel_cestino: '[PROVA] Responsabilità', voci: 1, compiti: 2 });
+    const writes = full.seen.filter((s) => s.method === 'POST');
+    expect(writes.at(-2)).toMatchObject({ body: { step: 'confirm_accepted', method: 'POST', path: '/api/dossiers/d-studio/trash' } });
+    expect(writes.at(-1)).toMatchObject({ url: '/api/dossiers/d-studio/trash', ticket: TICKET, body: { itemIds: ['i1'], taskCount: 2 } });
+  }, 30_000);
+
+  it('moves nothing when the app does not give the ticket of the yes', async () => {
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    full.answers.set('TICKET /api/dossiers/d-studio/trash-items', { status: 0, body: null, noTicket: true });
+    const result = await (await connect(socket)).callTool({ name: 'lexcraft_elimina_voci_dossier', arguments: { dossier: 'd-studio', voci: ['i1'] } });
+    expect(text(result)).toMatch(/non ha accettato la conferma/);
+    expect(full.seen.some((s) => s.url === '/api/dossiers/d-studio/trash-items')).toBe(false);
+  }, 30_000);
+
+  it('says a read-only connection\'s refusal and a revoked one in the app\'s words', async () => {
+    full.answers.set('GET /api/dossiers', { status: 401, body: { detail: 'no' } });
+    expect(text(await (await connect(socket)).callTool({ name: 'lexcraft_elenca_dossier', arguments: {} }))).toMatch(/non è più collegata/);
+    full.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    full.answers.set('POST /api/dossiers/d-studio/notes', { status: 403, body: { detail: 'Questa app AI è collegata in sola lettura.', error: 'mcp_read_only' } });
+    const note = await (await connect(socket)).callTool({ name: 'lexcraft_aggiungi_nota_dossier', arguments: { dossier: 'd-studio', note: [{ testo: '[PROVA] nota' }] } });
+    expect(text(note)).toBe('Questa app AI è collegata in sola lettura.');
   }, 30_000);
 });

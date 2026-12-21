@@ -10,10 +10,13 @@ import http from 'node:http';
 
 /** The app is not running (no socket), or stopped while we talked: the tool says to open it (G-718). */
 export class AppClosed extends Error {
-  constructor() {
+  /** It went while a request was on its way (a reset, a broken pipe, the answer cut): that request may have been done. */
+  constructor(readonly midway = false) {
     super('app_closed');
   }
 }
+/** The errors of a connection that was there and went: what was sent may have arrived. */
+const MIDWAY = new Set(['ECONNRESET', 'EPIPE']);
 
 /**
  * What answered on the app's address did not prove it is LexCraft (another program, or on Windows another user of the
@@ -22,6 +25,15 @@ export class AppClosed extends Error {
 export class NotLexCraft extends Error {
   constructor() {
     super('not_lexcraft');
+  }
+}
+
+/**
+ * The app did not answer in time: it may have done what it was asked. A write's caller must not say it was not done.
+ */
+export class NoReply extends Error {
+  constructor() {
+    super('no_reply');
   }
 }
 
@@ -37,6 +49,8 @@ export interface CoreCall {
   tool?: string;
   /** The ticket of the user's yes, for a write that needs one. */
   ticket?: string;
+  /** How long to wait for this request, when not `CORE_TIMEOUT_MS` (a dossier's decisions can take minutes). */
+  timeoutMs?: number;
 }
 
 export interface Core {
@@ -78,10 +92,10 @@ function send(address: string, method: string, path: string, headers: Record<str
         }
         resolve({ status: response.statusCode ?? 0, body });
       });
-      response.on('error', () => reject(new AppClosed()));
+      response.on('error', () => reject(new AppClosed(true)));
     });
-    request.on('timeout', () => request.destroy(new Error('timeout')));
-    request.on('error', (error: NodeJS.ErrnoException) => reject(error.code && CLOSED.has(error.code) ? new AppClosed() : error));
+    request.on('timeout', () => request.destroy(new NoReply()));
+    request.on('error', (error: NodeJS.ErrnoException) => reject(error instanceof NoReply ? error : error.code && CLOSED.has(error.code) ? new AppClosed(MIDWAY.has(error.code)) : error));
     if (payload !== undefined) request.write(payload);
     request.end();
   });
@@ -116,7 +130,7 @@ export function socketCore(address: string, token: string, timeoutMs = CORE_TIME
       }
       if (options.tool) headers['x-lexcraft-tool'] = options.tool;
       if (options.ticket) headers['x-lexcraft-confirmation'] = options.ticket;
-      return send(address, method, `${path}${queryString(options.query)}`, headers, payload, timeoutMs);
+      return send(address, method, `${path}${queryString(options.query)}`, headers, payload, options.timeoutMs ?? timeoutMs);
     },
   };
 }
