@@ -30,7 +30,7 @@ interface Seen {
 const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
 
 /** The app's local server, as far as the MCP sees it; `impostor`: something else holding the address. */
-function fakeApp(access: 'full' | 'read', impostor = false) {
+function fakeApp(access: 'full' | 'read', impostor = false, glosses = false) {
   const seen: Seen[] = [];
   const answers = new Map<string, { status: number; body: unknown; drop?: boolean; noTicket?: boolean }>();
   const server = http.createServer((req, res) => {
@@ -52,7 +52,7 @@ function fakeApp(access: 'full' | 'read', impostor = false) {
       }
       if (impostor) seen.push({ method: req.method ?? '', url, ticket: req.headers.authorization as string | undefined, body });
       if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { detail: 'no' });
-      if (url === '/__lexcraft/mcp/connection') return send(200, { access });
+      if (url === '/__lexcraft/mcp/connection') return send(200, glosses ? { access, glosses } : { access });
       seen.push({ method: req.method ?? '', url, tool: req.headers['x-lexcraft-tool'] as string | undefined, ticket: req.headers['x-lexcraft-confirmation'] as string | undefined, body });
       if (url === '/__lexcraft/mcp/events') return body?.step === 'confirm_accepted' && body.path && !answers.get(`TICKET ${body.path}`)?.noTicket ? send(200, { ticket: TICKET }) : send(204);
       if ((req.method === 'DELETE' || url.startsWith('/api/work/rules') || /^\/api\/dossiers\/[^/]+\/trash/.test(url)) && req.method !== 'GET' && req.headers['x-lexcraft-confirmation'] !== TICKET) return send(428, { detail: 'Serve la conferma.', error: 'confirmation_required' });
@@ -70,15 +70,18 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lxw-'));
 const socket = path.join(dir, 'mcp.sock');
 const readSocket = path.join(dir, 'read.sock');
 const fakeSocket = path.join(dir, 'fake.sock');
+const glossSocket = path.join(dir, 'gloss.sock');
 const full = fakeApp('full');
 const read = fakeApp('read');
 const fake = fakeApp('full', true);
+const gloss = fakeApp('full', false, true);
 const clients: Client[] = [];
 
 beforeAll(async () => {
   await new Promise<void>((resolve) => full.server.listen(socket, resolve));
   await new Promise<void>((resolve) => read.server.listen(readSocket, resolve));
   await new Promise<void>((resolve) => fake.server.listen(fakeSocket, resolve));
+  await new Promise<void>((resolve) => gloss.server.listen(glossSocket, resolve));
 });
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close();
@@ -89,6 +92,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => full.server.close(() => resolve()));
   await new Promise<void>((resolve) => read.server.close(() => resolve()));
   await new Promise<void>((resolve) => fake.server.close(() => resolve()));
+  await new Promise<void>((resolve) => gloss.server.close(() => resolve()));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -503,5 +507,32 @@ describe('the study dossiers on the local MCP (T216)', () => {
     full.answers.set('POST /api/dossiers/d-studio/notes', { status: 403, body: { detail: 'Questa app AI è collegata in sola lettura.', error: 'mcp_read_only' } });
     const note = await (await connect(socket)).callTool({ name: 'lexcraft_aggiungi_nota_dossier', arguments: { dossier: 'd-studio', note: [{ testo: '[PROVA] nota' }] } });
     expect(text(note)).toBe('Questa app AI è collegata in sola lettura.');
+  }, 30_000);
+
+  it('reads the lawyer\'s marks on an entry, to a read-only connection too (T216, phase 3)', async () => {
+    read.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    read.answers.set('GET /api/dossiers/d-studio/items/i1/segni', { status: 200, body: { evidenziazioni: [{ testo: 'Qualunque fatto doloso', colore: 'yellow', di: 'avvocato' }], note: [] } });
+    const client = await connect(readSocket);
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('lexcraft_segni_voce');
+    const result = await client.callTool({ name: 'lexcraft_segni_voce', arguments: { dossier: 'd-studio', voce: 'i1' } });
+    expect(JSON.parse(text(result))).toMatchObject({ evidenziazioni: [{ testo: 'Qualunque fatto doloso' }] });
+    expect(read.seen.at(-1)).toMatchObject({ method: 'GET', url: '/api/dossiers/d-studio/items/i1/segni', tool: 'lexcraft_segni_voce' });
+    read.answers.clear();
+  }, 30_000);
+
+  it('lists the gloss tool only while the app has the glosses on, and sends the quoted words, never an offset', async () => {
+    const off = (await (await connect(socket)).listTools()).tools;
+    expect(off.map((t) => t.name)).not.toContain('lexcraft_glossa_voce');
+    expect(off.find((t) => t.name === 'lexcraft_leggi_testo_voce')?.description).not.toMatch(/glosse/);
+    gloss.answers.set('GET /api/dossiers', { status: 200, body: [STUDY] });
+    gloss.answers.set('POST /api/dossiers/d-studio/items/i1/glosses', { status: 200, body: { voce: { id: 'i1' }, glosse: [{ esito: 'proposta', id: 'g1' }] } });
+    const client = await connect(glossSocket);
+    const tools = (await client.listTools()).tools;
+    expect(tools.map((t) => t.name)).toContain('lexcraft_glossa_voce');
+    expect(tools.find((t) => t.name === 'lexcraft_leggi_testo_voce')?.description).toMatch(/glosse/);
+    const glosse = [{ testo: 'Qualunque fatto doloso o colposo', nota: '[PROVA] la clausola generale' }];
+    const result = await client.callTool({ name: 'lexcraft_glossa_voce', arguments: { dossier: 'd-studio', voce: 'i1', glosse } });
+    expect(JSON.parse(text(result))).toMatchObject({ glosse: [{ esito: 'proposta' }] });
+    expect(gloss.seen.at(-1)).toMatchObject({ method: 'POST', url: '/api/dossiers/d-studio/items/i1/glosses', body: { glosse } });
   }, 30_000);
 });
