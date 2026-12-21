@@ -71,6 +71,8 @@ export interface LocalOptions {
   core: Core;
   /** `read`: only the read tools are listed. Unknown (the app closed): all, and each says to open the app. */
   access: 'full' | 'read' | null;
+  /** Whether the app has the glosses on (its connection's answer): the gloss tool is listed only then. */
+  glosses?: boolean;
   asker: Asker;
   /** One line per call on stderr: the tool and how it went, never an argument. */
   log?: (line: string) => void;
@@ -78,7 +80,7 @@ export interface LocalOptions {
   options?: Pick<ServerOptions, 'requestState'>;
 }
 
-export function buildLocalServer({ core, access, asker, log = () => undefined, options }: LocalOptions): McpServer {
+export function buildLocalServer({ core, access, glosses = false, asker, log = () => undefined, options }: LocalOptions): McpServer {
   const server = new McpServer(
     { name: 'lexcraft-app', title: 'LexCraft (app)', version: '0.1.0' },
     { capabilities: { tools: { listChanged: false } }, instructions: LOCAL_INSTRUCTIONS, ...options },
@@ -87,7 +89,7 @@ export function buildLocalServer({ core, access, asker, log = () => undefined, o
   const tools = access === 'read' ? all.filter((tool) => tool.kind === 'read') : all;
   for (const tool of tools) register(server, tool, core, asker, log);
   // The study dossiers (T216): the online server's own tools, through the app's channel.
-  registerStudyTools(server, core, access, asker, log);
+  registerStudyTools(server, core, access, asker, log, { glosses });
   return server;
 }
 
