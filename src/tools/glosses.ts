@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpConfig } from '../config.js';
-import { ToolError } from '../errors.js';
-import { MAX_NOTE_LENGTH, data, findDossier, webApi, type ApiDossierItem, type DossierApi, type RunTool, type Surface } from './dossier.js';
+import { ToolError, maybeWritten } from '../errors.js';
+import { CHECK_DOSSIER, MAX_NOTE_LENGTH, data, findDossier, webApi, type ApiDossierItem, type DossierApi, type RunTool, type Surface } from './dossier.js';
 
 /**
  * D7b and D8: an entry's text, and glosses proposed on it (spec 2026-10-23 §8.4; D8, G-383, 29 October 2026): a
@@ -105,7 +105,7 @@ export function registerGlossTools(server: McpServer, config: McpConfig | null, 
           // One token with both: the server's table asks for the texts too.
           'dossier:write dossier:text',
           `${path}/items/${encodeURIComponent(voce)}/glosses`,
-          { method: 'POST', body: { glosse }, notFound: NOT_FOUND },
+          { method: 'POST', body: { glosse }, notFound: NOT_FOUND, unreachable: maybeWritten('controlla con lexcraft_leggi_testo_voce') },
         );
         if (generale === undefined) return data({ dossier: { id: found.id, nome: found.name }, ...answer });
         // The general gloss is a note about the entry, «da validare» as every note an application writes.
@@ -114,6 +114,7 @@ export function registerGlossTools(server: McpServer, config: McpConfig | null, 
           const note = await api.call<ApiDossierItem>(caller, 'dossier:write', `${path}/notes`, {
             method: 'POST',
             body: { text: generale, aboutItemId: voce },
+            unreachable: CHECK_DOSSIER,
           });
           general = { esito: 'aggiunta', id: note.id };
         } catch (error) {
