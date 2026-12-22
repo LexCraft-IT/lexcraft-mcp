@@ -58,7 +58,7 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
 **no database, no Prisma**, never the Python API. Everything goes through
 `apps/server`.
 
-**Rules that hold for every tool**
+**Rules that hold for every tool of LexCraft (web)** (`src/server.ts`, `src/tools/`)
 
 - **Security decisions.** Adding a tool means adding its route to `apps/server`'s `oauth/delegatedRoutes.ts`, which is a
   security decision, and its scope to the tool's `*_TOOL_SCOPES`. The scope is checked before the request reaches the tool.
@@ -82,7 +82,8 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   dialog is named only by what the server set.
 - **Citations are the server's**, never rebuilt here (`tests/sourcesGolden.test.ts`). This server holds no legal fact of its own.
 - **Nothing is guessed**: a wrong dossier name is refused with the list of the user's dossiers.
-- **A write that got no answer (`NoAnswer`) may have happened**: say so and how to check, never «riprova». Once a
+- **A write that got no answer (`NoAnswer`) may have happened**: say so and how to check, never
+  «riprova». The default words in `src/exchange.ts` still say it, so a write passes its own `unreachable`. Once a
   dossier exists its id reaches the model, whatever fails after.
 - **A tool behind a switch** is listed only while `GET /features` says so (`src/features.ts`), closed when it cannot say. The
   server's `instructions` stay under 600 characters and never name a tool the server lacks.
@@ -90,6 +91,11 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
   the two are never mixed. The suite runs every tool test twice, and a tool answers the same on both. The SDK's versions are pinned
   exactly: bump them in a task of their own.
 - **One process**: the confirmations' key and used list are in memory. A second instance would refuse the first's.
+
+**LexCraft (app)** (`src/local/`) has its own rules, in the headers of `tools.ts`, `studyTools.ts` and `sourceTools.ts`:
+its tools do update and delete, a deletion or a change to the rules, holidays or lists only after the user's yes. Its
+allow-list is lexcraft-core's `apps/server/src/local/mcp.ts` (`MCP_ROUTES`, `MCP_SOURCE_ROUTES`, `MCP_STUDY_ROUTES`), a
+security decision too. It registers `src/tools/dossier.ts` and `glosses.ts` as well: a change there changes both servers.
 
 Specs, in lexcraft-core: `docs/superpowers/specs/2026-10-02-mcp-spike-design.md` (phase 1),
 `docs/superpowers/specs/2026-10-04-mcp-second-round-design.md` (notes, sessions, deletion into the trash, cards),
