@@ -9,7 +9,7 @@ import { readBundle, type Bundle, type Definition } from '../src/local/calculato
 import { EngineFailed, calculatorEngine, childEnvironment, type Engine } from '../src/local/calculators/engine.js';
 import { calculatorSearch } from '../src/local/calculators/search.js';
 import { tooLarge } from '../src/local/calculators/limits.js';
-import { CALCULATORS_PATH, gradeSentence, tableNotes } from '../src/local/calculators/tools.js';
+import { CALCULATORS_PATH, gradeSentence, saidError, tableNotes } from '../src/local/calculators/tools.js';
 
 /**
  * The lawyer's calculators behind three tools (G-872; lexcraft-core's spec `2026-12-21-app-calculators-design.md` §4):
@@ -192,6 +192,15 @@ describe('the three tools', () => {
     const negotiable = (await answer(refusal(' Oppure: accettare il grado INDICATIVO con `accetta_precisione: "INDICATIVO"`.'))).text;
     expect(negotiable).toContain('chiedi all’utente se gli basta e, solo se dice di sì, ripeti con accetta_precisione "INDICATIVO"');
     expect(negotiable).not.toContain('mcp_legal_it');
+  });
+
+  it('tells the values an argument may take, but never offers the AI a grade to choose', () => {
+    expect(saidError('{"errore":"grado non valido: x","valori_ammessi":["primo","appello"]}')).toBe('grado non valido: x. Valori ammessi: primo, appello');
+    expect(saidError('{"errore":"Tipo ignoto. Valori ammessi: a, b.","valori_ammessi":["a","b"]}')).toBe('Tipo ignoto. Valori ammessi: a, b.');
+    const grade = saidError('{"errore":"accetta_precisione non valida: «BOH». Valori ammessi: ESATTO, INDICATIVO, STIMATO.","valori_ammessi":["ESATTO","INDICATIVO","STIMATO"]}');
+    expect(grade).toMatch(/ripeti senza/);
+    expect(grade).not.toMatch(/INDICATIVO|STIMATO|ESATTO/);
+    expect(saidError('{"valori_ammessi":["a"],"totale":1}')).toBeNull();
   });
 
   it('always gives the sentence of a result worth less than exact, whatever the AI accepts or leaves out', async () => {

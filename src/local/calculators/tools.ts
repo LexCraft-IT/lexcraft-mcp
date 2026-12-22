@@ -93,14 +93,18 @@ export function gradeSentence(grade: EngineResult['grade'], description: string)
  */
 export function saidError(answer: string): string | null {
   if (/^Errore\b/.test(answer)) return answer;
-  let body: { errore?: unknown; messaggio?: unknown; come_sbloccare?: unknown } | null;
+  let body: { errore?: unknown; messaggio?: unknown; come_sbloccare?: unknown; valori_ammessi?: unknown } | null;
   try {
     body = JSON.parse(answer) as typeof body;
   } catch {
     return null;
   }
   if (typeof body?.errore !== 'string') return null;
-  const why = typeof body.messaggio === 'string' ? body.messaggio : body.errore;
+  // The values it lists must not be read as a choice for the AI to make: which grade is enough is the lawyer's to say.
+  if (/^accetta_precisione non valida/.test(body.errore)) return 'accetta_precisione ha un valore che non esiste: ripeti senza, si usa solo se l’utente ha detto che gli basta un risultato meno preciso';
+  const allowed = Array.isArray(body.valori_ammessi) ? body.valori_ammessi.filter((value) => typeof value === 'string' || typeof value === 'number').join(', ') : '';
+  const reason = typeof body.messaggio === 'string' ? body.messaggio : body.errore;
+  const why = allowed && !/valori ammessi/i.test(reason) ? `${reason.replace(/\.$/, '')}. Valori ammessi: ${allowed}` : reason;
   const grade = /accetta_precisione: "(INDICATIVO|STIMATO)"/.exec(JSON.stringify(body.come_sbloccare ?? '').replaceAll('\\"', '"'))?.[1];
   return grade ? `${why} Può darne uno ${grade}: chiedi all’utente se gli basta e, solo se dice di sì, ripeti con accetta_precisione "${grade}"` : why;
 }
