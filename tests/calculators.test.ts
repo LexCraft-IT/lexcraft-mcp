@@ -8,6 +8,7 @@ import { AppClosed, type Core, type CoreCall } from '../src/local/core.js';
 import { readBundle, type Bundle, type Definition } from '../src/local/calculators/bundle.js';
 import { EngineFailed, calculatorEngine, childEnvironment, type Engine } from '../src/local/calculators/engine.js';
 import { calculatorSearch } from '../src/local/calculators/search.js';
+import { tooLarge } from '../src/local/calculators/limits.js';
 import { CALCULATORS_PATH, tableNotes } from '../src/local/calculators/tools.js';
 
 /**
@@ -150,6 +151,28 @@ describe('the three tools', () => {
     expect((await (await connect({ answer: { status: 404, body: { detail: 'no' } } })).call('lexcraft_cerca_calcolatore', { cerca: 'interessi' })).text).toMatch(/non ci sono/);
   });
 
+  it('says a refusal answered as a sum for what it is, and passes on the app\'s own words when it is asked too often', async () => {
+    const args = { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } };
+    for (const [text, said] of [['{"errore":"data non valida"}', 'data non valida'], ['Errore di validazione: riga 1', 'Errore di validazione: riga 1']]) {
+      const { call, calls } = await connect({ engine: { run: async () => ({ isError: false, text, tables: [] }) } });
+      expect(await call('lexcraft_usa_calcolatore', args)).toEqual({ error: true, text: `«Fine pena» non ha fatto il conto: ${said}` });
+      expect(calls.at(-1)?.options?.body).toMatchObject({ outcome: 'refused' });
+    }
+    const busy = await connect({ answer: { status: 429, body: { detail: 'Troppe richieste: riprova tra un minuto.' } } });
+    expect((await busy.call('lexcraft_usa_calcolatore', args)).text).toBe('Troppe richieste: riprova tra un minuto. Non è stato fatto nessun conto.');
+  });
+
+  it('refuses, starting nothing, a size that would take the computer\'s memory, and no real case', async () => {
+    const { call, runs } = await connect();
+    expect((await call('lexcraft_usa_calcolatore', { nome: 'fine_pena', argomenti: { pena_totale_mesi: 2e9 } })).text).toMatch(/fra 0 e 2400/);
+    expect(runs).toEqual([]);
+    for (const args of [{ eredi: { coniuge: true, figli: 2e9 } }, { eredi: { fratelli: 2e9 } }, { durata_mesi: 2e9 }, { n_figli: 2e9 }, { n_figli_over21: 1e6 }, { anni_scadenza: 1e6 }, { frequenza_cedola: 1e9 },
+      { anni_servizio: 1e8 }, { anno_fine: 1e9 }, { anno_inizio: -1e9 }, { rate: 1e9 }, { n_rate: 1e9 }, { giorni: 1e9 }, { capitale: 1e300 }, { voci: Array(3000).fill(1) }, { testo: 'x'.repeat(1_100_000) }]) {
+      expect(tooLarge(args), JSON.stringify(args).slice(0, 60)).not.toBeNull();
+    }
+    expect(tooLarge({ capitale: 2_500_000_000, importi_rate: 9_500, imposta_anno_precedente: 40_000, durata_mesi: 480, eredi: { coniuge: true, figli: 7 }, anno_fine: 2026, eta_vittima: 99, giorni_ritardo: 3650, n_interessati: 5_000_000, eta_figli: [3, 9] })).toBeNull();
+  });
+
   it('warns when a table is past its last day', () => {
     expect(tableNotes(['tassi_mora', 'tassi_legali', 'altra'], bundle.tables, '2026-12-22')).toEqual([
       'tassi mora: ATTENZIONE, valide solo fino al 31/12/2020, da verificare', 'tassi legali: valide fino al 31/12/2027', 'altra: senza data',
@@ -166,6 +189,7 @@ describe('the search', () => {
     expect(find('ritardo nel pagamento')[0].name).toBe('interessi_mora');
     expect(find('pubblicazione')).toEqual([]);
     expect(find('di per con')).toEqual([]);
+    expect(find('calcolo pene').map((tool) => tool.name)).toEqual(['fine_pena']);
   });
 });
 
@@ -187,7 +211,7 @@ describe('the process', () => {
     const script = path.join(base, 'child.mjs');
     fs.writeFileSync(script, `import fs from 'node:fs'; import readline from 'node:readline';
 const log = (line) => fs.appendFileSync(${JSON.stringify(log)}, line + '\\n');
-log('start ' + process.env.LEGAL_TOOLS); fs.writeFileSync(${JSON.stringify(log)} + '.env', JSON.stringify(process.env));
+log('start ' + process.env.LEGAL_TOOLS + ' ' + process.pid); fs.writeFileSync(${JSON.stringify(log)} + '.env', JSON.stringify(process.env));
 const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => { const m = JSON.parse(line); if (m.id === undefined) return;
   if (m.method === 'initialize') return say({ jsonrpc: '2.0', id: m.id, result: {} });
@@ -198,6 +222,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
     return engine;
   };
   const lines = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+  /** What started and ended, without the processes' numbers. */
+  const steps = () => lines().map((line) => line.replace(/ \d+$/, ''));
   const until = async (test: () => boolean) => { for (let n = 0; n < 200 && !test(); n += 1) await new Promise((resolve) => setTimeout(resolve, 25)); expect(test()).toBe(true); };
 
   it('starts at the first calculation, is kept for the next, and stops when left idle', async () => {
@@ -205,17 +231,17 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
     expect(lines()).toEqual([]);
     expect(await running.run('a', { x: 1 }, ['a', 'b'], null)).toEqual({ isError: false, text: 'a{"x":1}', tables: ['tegm'] });
     await running.run('b', {}, ['a', 'b'], null);
-    expect(lines()).toEqual(['start a,b']);
+    expect(steps()).toEqual(['start a,b']);
     await until(() => lines().includes('end'));
     await running.run('a', {}, ['a'], null);
-    expect(lines()).toEqual(['start a,b', 'end', 'start a']);
+    expect(steps()).toEqual(['start a,b', 'end', 'start a']);
   });
 
   it('starts again for a calculator turned on since, never asking the old one for it', async () => {
     const running = start();
     await running.run('a', {}, ['a'], null);
     expect((await running.run('b', {}, ['a', 'b'], null)).text).toBe('b{}');
-    expect(lines().filter((line) => line.startsWith('start'))).toEqual(['start a', 'start a,b']);
+    expect(steps().filter((line) => line.startsWith('start'))).toEqual(['start a', 'start a,b']);
   });
 
   it('fails a calculation that does not answer or falls, and serves the next', async () => {
@@ -227,9 +253,23 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
     await expect(missing.run('a', {}, ['a'], null)).rejects.toBeInstanceOf(EngineFailed);
   });
 
+  it('dies with the session: the one replaced while it was computing too, and none starts afterwards', async () => {
+    const running = start();
+    const slow = running.run('lento', {}, ['lento'], null).catch((error: unknown) => error);
+    await until(() => lines().length === 1);
+    await running.run('b', {}, ['lento', 'b'], null);
+    const pids = lines().map((line) => Number(line.split(' ').at(-1)));
+    expect(pids).toHaveLength(2);
+    running.close();
+    expect(await slow).toBeInstanceOf(EngineFailed);
+    await until(() => pids.every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
+    await expect(running.run('b', {}, ['b'], null)).rejects.toBeInstanceOf(EngineFailed);
+    expect(lines()).toHaveLength(2);
+  });
+
   it('is given no token, no proxy and no word of this process\'s environment', async () => {
     const from = { LEXCRAFT_MCP_TOKEN: 'secret', LEXCRAFT_MCP_TOKEN_FILE: '/t', HTTPS_PROXY: 'http://p', PYTHONPATH: '/evil', LEGAL_BROCARDI: 'on', PATH: '/bin', TZ: 'Europe/Rome' };
-    expect(childEnvironment(['a'], '/folder', from)).toEqual({ HOME: '/folder', USERPROFILE: '/folder', PYTHONUTF8: '1', LEGAL_CACHE: 'off', LEGAL_TOOLS: 'a', TZ: 'Europe/Rome', MCP_OUTPUT_DIR: '/folder' });
+    expect(childEnvironment(['a'], '/folder', from)).toEqual({ HOME: '/folder', USERPROFILE: '/folder', LEGAL_CACHE: 'off', LEGAL_TOOLS: 'a', TZ: 'Europe/Rome', MCP_OUTPUT_DIR: '/folder', TEMP: '/folder', TMP: '/folder', TMPDIR: '/folder' });
     await start().run('a', {}, ['a'], null);
     const given = Object.keys(JSON.parse(fs.readFileSync(`${log}.env`, 'utf8')));
     expect(given).not.toContain('PATH');
@@ -250,6 +290,9 @@ describe('what the app ships', () => {
     write('legal-it/catalog.json', JSON.stringify({ tools: [{ name: 'a', description: 'd', input: { type: 'object' }, tables: ['t'] }], tables: { t: { updated: null, until: null } } }));
     expect(readBundle(here)).toMatchObject({ main: path.join(base, 'legal-it/main.py') });
     expect(readBundle(here)!.definitions.get('a')).toEqual({ name: 'a', description: 'd', input: { type: 'object' }, tables: ['t'] });
+    // A name of the AI's choosing for the workbook is not offered, nor then taken.
+    write('legal-it/catalog.json', JSON.stringify({ tools: [{ name: 'genera_report_fornitori', description: 'd', input: { type: 'object', properties: { cliente: {}, nome_file: {} } } }], tables: {} }));
+    expect(readBundle(here)!.definitions.get('genera_report_fornitori')!.input).toEqual({ type: 'object', properties: { cliente: {} } });
     fs.rmSync(base, { recursive: true, force: true });
   });
 });

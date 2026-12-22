@@ -39,9 +39,11 @@ export interface EngineOptions {
 /** What the child is given: what a program needs to start, and mcp-legal-it's own settings. */
 export function childEnvironment(allowed: readonly string[], folder: string | null, from: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const home = folder ?? os.tmpdir();
-  const env: Record<string, string> = { HOME: home, USERPROFILE: home, PYTHONUTF8: '1', LEGAL_CACHE: 'off', LEGAL_TOOLS: allowed.join(',') };
+  const env: Record<string, string> = { HOME: home, USERPROFILE: home, LEGAL_CACHE: 'off', LEGAL_TOOLS: allowed.join(',') };
   for (const name of ['SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'TZ']) if (from[name]) env[name] = from[name];
-  if (folder) env.MCP_OUTPUT_DIR = folder;
+  // Its temporary files too: openpyxl writes each sheet to one, in clear, and a process killed midway leaves it. There it is
+  // emptied with the rest.
+  if (folder) Object.assign(env, { MCP_OUTPUT_DIR: folder, TEMP: folder, TMP: folder, TMPDIR: folder });
   return env;
 }
 
@@ -143,6 +145,9 @@ class Child {
 
 export function calculatorEngine(options: EngineOptions): Engine {
   let child: Child | null = null;
+  /** Every process not yet gone, one replaced while it was still computing among them. */
+  const alive = new Set<Child>();
+  let closed = false;
   let busy = 0;
   let idle: NodeJS.Timeout | null = null;
   const rest = () => {
@@ -155,10 +160,13 @@ export function calculatorEngine(options: EngineOptions): Engine {
   };
   return {
     async run(name, args, allowed, folder) {
+      if (closed) throw new EngineFailed('closed');
       // Started again when the lawyer has turned on one the running process was not given, or the folder changed.
       if (!child || child.gone || !child.allowed.has(name) || child.folder !== folder) {
         const former = child;
+        for (const other of alive) if (other.gone) alive.delete(other);
         child = new Child(options, new Set(allowed), folder);
+        alive.add(child);
         // Another calculation may still be running in it: it ends with its own time.
         if (former && !former.gone) setTimeout(() => former.stop(), busy > 0 ? (options.callTimeoutMs ?? CALL_TIMEOUT_MS) : 0).unref();
       }
@@ -179,7 +187,9 @@ export function calculatorEngine(options: EngineOptions): Engine {
     },
     close() {
       if (idle) clearTimeout(idle);
-      child?.kill();
+      closed = true;
+      for (const each of alive) each.kill();
+      alive.clear();
       child = null;
     },
   };

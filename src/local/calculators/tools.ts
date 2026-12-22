@@ -5,6 +5,7 @@ import type { Core } from '../core.js';
 import type { Bundle, TableDates } from './bundle.js';
 import { EngineFailed, type Engine } from './engine.js';
 import { calculatorSearch } from './search.js';
+import { tooLarge } from './limits.js';
 
 /**
  * The lawyer's calculators behind three tools (G-872; lexcraft-core's spec `2026-12-21-app-calculators-design.md` §4):
@@ -32,8 +33,7 @@ interface State {
 }
 
 /** The app's answer, as far as it can be used: null when this app has no calculators (an older one answers 404). */
-export function parseState(status: number, body: unknown, bundle: Bundle): State | null {
-  if (status >= 400) return null;
+export function parseState(body: unknown, bundle: Bundle): State | null {
   const raw = body as { tools?: unknown; folder?: unknown } | null;
   if (!Array.isArray(raw?.tools)) return null;
   // Only what the bundled version has: its catalogue names no tool of the network.
@@ -61,6 +61,17 @@ export function tableNotes(names: readonly string[], tables: ReadonlyMap<string,
   });
 }
 
+/** mcp-legal-it says some refusals as an answer: `{ "errore": … }`, or «Errore di validazione: …». Null when it is a sum. */
+export function saidError(answer: string): string | null {
+  if (/^Errore\b/.test(answer)) return answer;
+  try {
+    const body = JSON.parse(answer) as { errore?: unknown } | null;
+    return typeof body?.errore === 'string' ? body.errore : null;
+  } catch {
+    return null;
+  }
+}
+
 const localDay = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -81,11 +92,15 @@ export interface CalculatorToolsOptions {
 export function registerCalculatorTools(server: McpServer, { core, bundle, engine, access, run }: CalculatorToolsOptions): void {
   const ajv = new AjvJsonSchemaValidator();
 
-  const state = async (tool: string): Promise<State | null> => {
+  /** Which are on, asked at each call; or the sentence to answer with, when they cannot be used now. */
+  const state = async (tool: string): Promise<State | CallToolResult> => {
     const answer = await core.call('GET', CALCULATORS_PATH, { tool });
-    return parseState(answer.status, answer.body, bundle);
+    if (answer.status >= 400 && answer.status !== 404) {
+      const detail = (answer.body as { detail?: unknown } | null)?.detail;
+      return failure(`${typeof detail === 'string' ? detail : 'LexCraft non ha risposto come previsto: riprova tra poco.'} Non è stato fatto nessun conto.`);
+    }
+    return (answer.status < 400 && parseState(answer.body, bundle)) || failure('In questa versione di LexCraft i calcolatori non ci sono.');
   };
-  const NONE = failure('In questa versione di LexCraft i calcolatori non ci sono.');
 
   server.registerTool(
     'lexcraft_cerca_calcolatore',
@@ -100,7 +115,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     },
     ({ cerca }: { cerca: string }) => run('lexcraft_cerca_calcolatore', async () => {
       const now = await state('lexcraft_cerca_calcolatore');
-      if (!now) return NONE;
+      if ('content' in now) return now;
       const found = calculatorSearch(now.tools.map((tool) => ({ ...tool, description: bundle.definitions.get(tool.name)!.description })))(cerca);
       const on = found.filter((tool) => tool.on).slice(0, SHOWN);
       // One that is off is said only when it would have been among the first.
@@ -122,7 +137,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
 
   const use = (tool: string, writes: boolean) => ({ nome, argomenti }: { nome: string; argomenti: Record<string, unknown> }) => run(tool, async () => {
     const now = await state(tool);
-    if (!now) return NONE;
+    if ('content' in now) return now;
     const calculator = now.tools.find((candidate) => candidate.name === nome);
     if (!calculator) return failure('Questo calcolatore non esiste: cercalo con lexcraft_cerca_calcolatore e usa il suo «nome».');
     if (!calculator.on) return failure(`Il calcolatore «${calculator.title}» è spento: l’utente lo accende in ${WHERE}. Diglielo; non fare il conto a memoria come se venisse da lì.`);
@@ -135,6 +150,9 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     const checked = ajv.getValidator(input)(argomenti);
     if (!checked.valid) return failure(`Argomenti non validi per «${calculator.title}»: ${checked.errorMessage}. Lo schema è nella risposta di lexcraft_cerca_calcolatore.`);
 
+    const large = tooLarge(argomenti);
+    if (large) return failure(`«${calculator.title}» non ha fatto il conto: ${large}.`);
+
     const started = Date.now();
     const record = (outcome: 'ok' | 'refused' | 'failed') =>
       core.call('POST', CALCULATORS_PATH, { tool, body: { calculator: nome, outcome, durationMs: Date.now() - started } }).catch(() => undefined);
@@ -146,8 +164,9 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
       if (error instanceof EngineFailed) return failure('Il calcolatore non ha risposto: non è stato fatto nessun conto. Riprova una volta; se succede ancora, l’utente può riavviare LexCraft.');
       throw error;
     }
-    await record(result.isError ? 'refused' : 'ok');
-    if (result.isError) return failure(`«${calculator.title}» non ha fatto il conto: ${result.text}`);
+    const refused = result.isError ? result.text : saidError(result.text);
+    await record(refused === null ? 'ok' : 'refused');
+    if (refused !== null) return failure(`«${calculator.title}» non ha fatto il conto: ${refused}`);
     const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, localDay());
     const given = Object.entries(argomenti).map(([name, value]) => `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('; ');
     return text(

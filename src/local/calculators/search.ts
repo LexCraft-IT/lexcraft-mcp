@@ -11,7 +11,7 @@ export interface Searchable {
 }
 
 const STOP = new Set(('a ad al alla alle ai agli allo anche c che chi ci come con cosa cui da dal dalla dalle dai dei del della delle dello di e ed fa fra gli ha hanno ho i il in io l la le lo ma mi nel nella nelle nei non o per piu qual quale quali quando quanta quante quanti quanto se si sono su sul sulla sulle tra un una uno '
-  + 'art artt comma euro calcolo calcola calcolare calcolatore dopo entro prima deve devo essere stato stata anno anni mese mesi giorno giorni valore importo persona caso').split(' '));
+  + 'art artt comma euro calcolo calcola calcolare calcolatore dopo entro prima deve devo essere stato stata anno anni mese mesi valore importo persona caso').split(' '));
 
 /** What lawyers say for what the calculators are called. Each word adds the others' stems. */
 const SYNONYMS: Record<string, string> = {
@@ -24,7 +24,7 @@ const SYNONYMS: Record<string, string> = {
 
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Italian endings cut off: «interessi», «interesse» → «interess». Numbers whole: «1284», «171». */
-const stem = (word: string) => (/^\d+$/.test(word) ? word : word.length > 4 ? word.replace(/(?:[aeiou]|i[aeo])$/, '').slice(0, 9) : word);
+const stem = (word: string) => (/^\d+$/.test(word) ? word : word.length > 3 ? word.replace(/(?:[aeiou]|i[aeo])$/, '').slice(0, 9) : word);
 const words = (text: string): string[] => (plain(text).match(/[a-z]+|\d+/g) ?? []).filter((word) => word.length > 1 && !STOP.has(word));
 
 export function calculatorSearch<T extends Searchable>(all: readonly T[]): (query: string) => T[] {

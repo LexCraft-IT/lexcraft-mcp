@@ -87,7 +87,7 @@ async function connectionState(): Promise<{ access: 'full' | 'read' | null; glos
 
 /** The calculators the app ships beside this file (G-872): their process starts at the first calculation. */
 const bundle = readBundle(path.dirname(fileURLToPath(import.meta.url)));
-const calculators = bundle ? { bundle, engine: calculatorEngine({ command: bundle.python, args: ['-I', '-B', bundle.main] }) } : null;
+const calculators = bundle ? { bundle, engine: calculatorEngine({ command: bundle.python, args: ['-I', '-B', '-X', 'utf8', bundle.main] }) } : null;
 
 const log = (line: string) => void process.stderr.write(`${line}\n`);
 const handle = serveStdio(
