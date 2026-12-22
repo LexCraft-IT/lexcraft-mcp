@@ -49,12 +49,14 @@ const text = (...values: string[]): CallToolResult => ({ content: values.map((va
 const failure = (value: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text: value }] });
 const day = (iso: string) => iso.split('-').reverse().join('/');
 
+const lastDay = (until: string, grace = 0) => new Date(Date.parse(`${until}T00:00:00Z`) + grace * 86_400_000).toISOString().slice(0, 10);
+
 /** «tassi legali: validi fino al 31/12/2027», for each table a calculation read. */
 export function tableNotes(names: readonly string[], tables: ReadonlyMap<string, TableDates>, today: string): string[] {
   return names.map((name) => {
     const dates = tables.get(name);
     const label = name.replaceAll('_', ' ');
-    if (dates?.until) return dates.until < today ? `${label}: ATTENZIONE, valide solo fino al ${day(dates.until)}, da verificare` : `${label}: valide fino al ${day(dates.until)}`;
+    if (dates?.until) return lastDay(dates.until, dates.grace) < today ? `${label}: ATTENZIONE, valide solo fino al ${day(dates.until)}, da verificare` : `${label}: valide fino al ${day(dates.until)}`;
     return dates?.updated ? `${label}: aggiornate al ${day(dates.updated)}` : `${label}: senza data`;
   });
 }

@@ -15,6 +15,8 @@ export interface Definition {
 export interface TableDates {
   updated: string | null;
   until: string | null;
+  /** The source's usual delay, in days: past `until` by fewer is not stale (ISTAT publishes in arrears). */
+  grace?: number;
 }
 export interface Bundle {
   python: string;

@@ -26,7 +26,7 @@ const bundle: Bundle = {
     definition('fine_pena', 'Data di fine pena', schema({ pena_totale_mesi: { type: 'number' } }, ['pena_totale_mesi'])),
     definition('esporta_atto_docx', 'Esporta un atto in Word', schema({ testo: { type: 'string' } }, ['testo'])),
   ]),
-  tables: new Map([['tassi_legali', { updated: '2026-12-22', until: '2027-12-31' }], ['tassi_mora', { updated: null, until: '2020-12-31' }]]),
+  tables: new Map([['tassi_legali', { updated: '2026-12-22', until: '2027-12-31' }], ['tassi_mora', { updated: null, until: '2020-12-31' }], ['indici_foi', { updated: null, until: '2026-10-31', grace: 92 }]]),
 };
 const calculator = (name: string, title: string, line: string, group: string, more: object = {}) => ({ name, title, line, group, on: true, writes: false, superseded: false, ...more });
 const TOOLS = [
@@ -154,6 +154,8 @@ describe('the three tools', () => {
     expect(tableNotes(['tassi_mora', 'tassi_legali', 'altra'], bundle.tables, '2026-12-22')).toEqual([
       'tassi mora: ATTENZIONE, valide solo fino al 31/12/2020, da verificare', 'tassi legali: valide fino al 31/12/2027', 'altra: senza data',
     ]);
+    expect(tableNotes(['indici_foi'], bundle.tables, '2026-12-22')).toEqual(['indici foi: valide fino al 31/10/2026']);
+    expect(tableNotes(['indici_foi'], bundle.tables, '2027-02-01')[0]).toMatch(/ATTENZIONE/);
   });
 });
 
