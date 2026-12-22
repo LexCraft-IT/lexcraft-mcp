@@ -18,7 +18,7 @@ schema `2025-12-11`.
 | `$schema` | `2025-12-11` |
 | `name`: reverse DNS of a namespace we prove, one `/` | `it.lexcraft/lexcraft-web`, proved by DNS on `lexcraft.it` |
 | `description`: 1 to 100 characters | 91 |
-| `version`: unique per publish, never republished; semver recommended | lexcraft-mcp's `version.txt` at the publish (1.75.0 today). A metadata-only change: `1.75.0-1` |
+| `version`: unique per publish, never republished; semver recommended | lexcraft-mcp's `version.txt` at the publish (1.76.0 today). A metadata-only change: `1.76.0-1` |
 | at least one remote, package or HTTPS `websiteUrl` | one remote, `streamable-http`, `https://app.lexcraft.it/mcp` |
 | the remote must be reachable from the internet | it is: `POST` without a token → 401 with `resource_metadata` (fixed in production on 21 Dec 2026) |
 | icons: HTTPS, `src` ≤ 255 characters, png/jpeg/svg/webp | `lexcraft.it/favicon.svg` (any), `app.lexcraft.it/apple-touch-icon.png` (180×180, checked) |
@@ -44,7 +44,8 @@ The key (once):
 4. The public key, base64: `openssl pkey -in lexcraft-registry.pem -pubout -outform DER | tail -c 32 | base64`.
 5. A TXT record on the apex `lexcraft.it` (OVH):
    `v=MCPv1; k=ed25519; p=<public key in base64>`. Check: `dig +short TXT lexcraft.it`. The mail's TXT records
-   (SPF) stay as they are: this is one more record, not a change of one.
+   (SPF) stay as they are: this is one more record, not a change of one. On the apex, never under a
+   selector. If the key is ever changed, remove the old record: the Registry tries it first and fails.
 
 Publish:
 6. `mcp-publisher` from the Registry's releases (github.com/modelcontextprotocol/registry), checksum checked.
@@ -73,7 +74,7 @@ The Registry is in preview: its data can be reset. If they are, publish again.
 
 - **VS Code and GitHub's MCP registry** read the official Registry: nothing to send.
 - **Claude's connectors directory** (`claude.ai/directory/manage`, paid plan). It asks for:
-  - OAuth (we have dynamic registration; CIMD with lexcraft-core #828);
+  - OAuth (we have dynamic registration; CIMD is in the core since #828, switched off);
   - every tool with a `title` and `readOnlyHint` or `destructiveHint` (the online tools have them);
   - a public privacy policy and documentation, a support contact, an icon;
   - a test of every tool;
