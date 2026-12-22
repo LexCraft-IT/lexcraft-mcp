@@ -13,6 +13,7 @@ comment beside the code, and this file stays under 20 KB.
 | `src/tools/dossier.ts`: create, read, add norms, decisions, notes | `docs/dossier-tools.md` (a call without an answer is neither done nor undone) |
 | `src/confirm.ts`, `src/confirmation.ts`, a tool that deletes | `docs/deletions.md` (every condition that makes a confirmation valid) |
 | `src/tools/glosses.ts`, `cards.ts`, `courses.ts`, `traces.ts`, `rassegne.ts` | `docs/glosses-and-learn-tools.md` |
+| `src/local/calculators/` | `docs/calculators.md` (what is refused before a process starts; an answer never hides a refusal) |
 
 ## `conventions/` is a submodule: lexcraft-contracts
 

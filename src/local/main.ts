@@ -8,6 +8,9 @@ import { createConfirmations, roundTrip, type Asker } from '../confirmation.js';
 import { pushedForm } from '../legacy/ask.js';
 import { TOKEN, socketCore, type Core } from './core.js';
 import { buildLocalServer } from './server.js';
+import { fileURLToPath } from 'node:url';
+import { readBundle } from './calculators/bundle.js';
+import { calculatorEngine } from './calculators/engine.js';
 
 /**
  * The desktop app's local MCP (lexcraft-core's spec `2026-12-08-desktop-local-mcp-design.md`): launched by the lawyer's
@@ -70,22 +73,28 @@ const asker: Asker = {
 const core: Core = socketCore(address, token);
 
 /** What this connection may do, as the lawyer chose it, and whether the app has the glosses on; unknown while it is closed. */
-async function connectionState(): Promise<{ access: 'full' | 'read' | null; glosses: boolean }> {
+async function connectionState(): Promise<{ access: 'full' | 'read' | null; glosses: boolean; calculators: boolean }> {
   try {
     const answer = await core.call('GET', '/__lexcraft/mcp/connection');
-    const body = answer.body as { access?: unknown; glosses?: unknown } | null;
+    const body = answer.body as { access?: unknown; glosses?: unknown; calculators?: unknown } | null;
     const value = body?.access;
-    return { access: value === 'read' || value === 'full' ? value : null, glosses: body?.glosses === true };
+    return { access: value === 'read' || value === 'full' ? value : null, glosses: body?.glosses === true, calculators: body?.calculators === true };
   } catch {
-    return { access: null, glosses: false };
+    // The tools of a closed app are listed, and each says to open it.
+    return { access: null, glosses: false, calculators: true };
   }
 }
+
+/** The calculators the app ships beside this file (G-872): their process starts at the first calculation. */
+const bundle = readBundle(path.dirname(fileURLToPath(import.meta.url)));
+const calculators = bundle ? { bundle, engine: calculatorEngine({ command: bundle.python, args: ['-I', '-B', '-X', 'utf8', bundle.main] }) } : null;
 
 const log = (line: string) => void process.stderr.write(`${line}\n`);
 const handle = serveStdio(
   async () => {
     // The state of a confirmation over two calls is verified before any tool sees it (`confirmation.ts`).
-    return buildLocalServer({ core, ...(await connectionState()), asker, log, options: { requestState: { verify: confirmations.verify } } });
+    const state = await connectionState();
+    return buildLocalServer({ core, ...state, calculators: state.calculators ? calculators : null, asker, log, options: { requestState: { verify: confirmations.verify } } });
   },
   {
     onerror: (error) => log(`[lexcraft-app] ${error.name}`),
@@ -94,4 +103,8 @@ const handle = serveStdio(
   },
 );
 
+// The application gone, or this process ending: the calculators' process goes at once, and does not keep this one alive.
+process.stdin.once('end', () => calculators?.engine.close());
+process.stdin.once('close', () => calculators?.engine.close());
+process.on('exit', () => calculators?.engine.close());
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void handle.close().finally(() => process.exit(0)));
