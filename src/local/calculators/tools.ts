@@ -69,6 +69,23 @@ export function tableNotes(names: readonly string[], tables: ReadonlyMap<string,
   });
 }
 
+const GRADES: Record<string, string> = {
+  INDICATIVO: 'Questo risultato è indicativo: orienta, ma va verificato prima di usarlo in un atto.',
+  STIMATO: 'Questo risultato è solo una stima, un ordine di grandezza: non usarlo in un atto senza verificarlo.',
+};
+
+/**
+ * The sentence a result worth less than exact always carries, whatever the AI asked or accepted: the grade of this very
+ * answer, else the one the calculator declares in its description («Precisione: STIMATO …»). Null for an exact one.
+ */
+export function gradeSentence(grade: EngineResult['grade'], description: string): string | null {
+  const worth = grade?.effective ?? /^[ \t]*Precisione:[ \t]*([A-ZÀ-Ý]+)/m.exec(description)?.[1] ?? 'ESATTO';
+  if (worth === 'ESATTO') return null;
+  const lowered = grade ? ' Vale meno di quanto il calcolatore dà di solito, per lo stato delle sue tabelle.' : '';
+  // A grade that is not one of the three is still less than exact.
+  return `${GRADES[worth] ?? GRADES.STIMATO}${lowered}`;
+}
+
 /**
  * mcp-legal-it says some refusals as an answer: `{ "errore": … }`, or «Errore di validazione: …». Null when it is a sum.
  * Where `errore` is a code (`dati_non_affidabili`) the reason is in `messaggio`; its `come_sbloccare` speaks to who keeps
@@ -179,6 +196,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     await record(refused === null ? 'ok' : 'refused');
     if (refused !== null) return failure(`«${calculator.title}» non ha fatto il conto: ${refused.replace(/\.$/, '')}. Non dare tu un importo o un termine al suo posto.`);
     const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, result.warnings);
+    const sentence = gradeSentence(result.grade, bundle.definitions.get(nome)!.description);
     const given = Object.entries(argomenti).map(([name, value]) => `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('; ');
     return text(
       [
@@ -186,7 +204,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
         // A file's fields can be a whole act: they are in the file, not said twice.
         ...(writes ? [] : [`Dati usati: ${given || 'nessuno'}.`]),
         `Tabelle: ${notes.length > 0 ? notes.join('; ') : 'nessuna, il conto non dipende da dati che cambiano'}.`,
-        ...(result.grade ? [`Il risultato vale come ${result.grade.effective}, meno di quanto il calcolatore dà di solito${result.grade.accepted ? ', con il grado accettato in questa richiesta' : ''}: dillo.`] : []),
+        ...(sentence ? [`Riporta all’utente questa frase, così com’è: «${sentence}»`] : []),
         ...(writes ? ['Il file non è cifrato: è in una cartella sul computer, che LexCraft svuota dopo 7 giorni. L’utente lo salvi dove gli serve.'] : []),
         `Nella risposta scrivi il nome del calcolatore, i dati usati e le date delle tabelle.`,
       ].join('\n'),

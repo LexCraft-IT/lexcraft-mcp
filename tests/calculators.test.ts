@@ -9,7 +9,7 @@ import { readBundle, type Bundle, type Definition } from '../src/local/calculato
 import { EngineFailed, calculatorEngine, childEnvironment, type Engine } from '../src/local/calculators/engine.js';
 import { calculatorSearch } from '../src/local/calculators/search.js';
 import { tooLarge } from '../src/local/calculators/limits.js';
-import { CALCULATORS_PATH, tableNotes } from '../src/local/calculators/tools.js';
+import { CALCULATORS_PATH, gradeSentence, tableNotes } from '../src/local/calculators/tools.js';
 
 /**
  * The lawyer's calculators behind three tools (G-872; lexcraft-core's spec `2026-12-21-app-calculators-design.md` §4):
@@ -24,7 +24,7 @@ const bundle: Bundle = {
   definitions: new Map([
     definition('interessi_legali', 'Interessi legali art. 1284 c.c.', schema({ capitale: { type: 'number' }, data_inizio: { type: 'string' } }, ['capitale', 'data_inizio']), ['tassi_legali']),
     definition('interessi_mora', 'Interessi di mora', schema({ capitale: { type: 'number' } }, ['capitale'])),
-    definition('fine_pena', 'Data di fine pena', schema({ pena_totale_mesi: { type: 'number' } }, ['pena_totale_mesi'])),
+    definition('fine_pena', 'Data di fine pena', schema({ pena_totale_mesi: { type: 'number' }, accetta_precisione: { type: 'string' } }, ['pena_totale_mesi'])),
     definition('esporta_atto_docx', 'Esporta un atto in Word', schema({ testo: { type: 'string' } }, ['testo'])),
   ]),
   tables: new Map([['tassi_legali', { updated: '2026-12-22', until: '2027-12-31' }], ['tassi_mora', { updated: null, until: '2020-12-31' }]]),
@@ -194,12 +194,21 @@ describe('the three tools', () => {
     expect(negotiable).not.toContain('mcp_legal_it');
   });
 
-  it('says when a result is worth less than usual, and that a lower grade was accepted', async () => {
-    const { call } = await connect({ engine: { run: async () => ({ isError: false, text: '{}', tables: ['tassi_mora'], warnings: [{ table: 'tassi_mora', state: 'scaduta' }], grade: { effective: 'INDICATIVO', accepted: true } }) } });
-    const said = (await call('lexcraft_usa_calcolatore', { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } })).text;
-    expect(said).toContain('vale come INDICATIVO');
-    expect(said).toContain('con il grado accettato in questa richiesta');
-    expect(said).toContain('ATTENZIONE, periodo finito');
+  it('always gives the sentence of a result worth less than exact, whatever the AI accepts or leaves out', async () => {
+    const ask = async (grade: { effective: string } | null, more: object = {}) => {
+      const { call } = await connect({ engine: { run: async () => ({ isError: false, text: '{}', tables: [], grade }) } });
+      return (await call('lexcraft_usa_calcolatore', { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1, ...more } })).text;
+    };
+    const told = /Riporta all’utente questa frase, così com’è: «Questo risultato è (indicativo|solo una stima)/;
+    for (const more of [{}, { accetta_precisione: 'INDICATIVO' }, { accetta_precisione: 'ESATTO' }, { accetta_precisione: 'BOH' }]) {
+      expect((await ask({ effective: 'INDICATIVO' }, more)).match(told)?.[1], JSON.stringify(more)).toBe('indicativo');
+      expect((await ask({ effective: 'STIMATO' }, more)).match(told)?.[1], JSON.stringify(more)).toBe('solo una stima');
+    }
+    expect(await ask(null, { accetta_precisione: 'STIMATO' })).not.toMatch(told);
+    // What the calculator declares of itself, and a word it does not know.
+    expect(gradeSentence(null, 'Danno.\nPrecisione: STIMATO (ordine di grandezza)')).toMatch(/solo una stima/);
+    expect(gradeSentence(null, 'Termini.\n  Precisione: ESATTO (termini di legge)')).toBeNull();
+    expect(gradeSentence({ effective: 'BOH' }, 'Precisione: ESATTO')).toMatch(/solo una stima/);
   });
 });
 
@@ -250,7 +259,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
   it('starts at the first calculation, is kept for the next, and stops when left idle', async () => {
     const running = start({ idleMs: 150 });
     expect(lines()).toEqual([]);
-    expect(await running.run('a', { x: 1 }, ['a', 'b'], null)).toEqual({ isError: false, text: 'a{"x":1}', tables: ['tegm'], warnings: [{ table: 'tegm', state: 'periodo_non_coperto' }], grade: { effective: 'INDICATIVO', accepted: true } });
+    expect(await running.run('a', { x: 1 }, ['a', 'b'], null)).toEqual({ isError: false, text: 'a{"x":1}', tables: ['tegm'], warnings: [{ table: 'tegm', state: 'periodo_non_coperto' }], grade: { effective: 'INDICATIVO' } });
     await running.run('b', {}, ['a', 'b'], null);
     expect(steps()).toEqual(['start a,b']);
     await until(() => lines().includes('end'));

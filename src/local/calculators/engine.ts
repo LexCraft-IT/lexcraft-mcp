@@ -22,8 +22,8 @@ export interface EngineResult {
   tables: string[];
   /** What mcp-legal-it says of them for this very question: a year the table covers is not stale the year after. */
   warnings?: Array<{ table: string; state: string }>;
-  /** The grade the answer is worth, when less than the calculator's own; whether the caller accepted a lower one. */
-  grade?: { effective: string; accepted: boolean } | null;
+  /** The grade the answer is worth, when less than the calculator's own: never what the caller said it accepts. */
+  grade?: { effective: string } | null;
 }
 export interface Engine {
   run(name: string, args: Record<string, unknown>, allowed: readonly string[], folder: string | null): Promise<EngineResult>;
@@ -186,8 +186,8 @@ export function calculatorEngine(options: EngineOptions): Engine {
         const warned = answer.result._meta?.['mcp-legal-it/data_warnings'];
         const warnings = (Array.isArray(warned) ? warned as Array<{ tabella?: unknown; stato?: unknown } | null> : [])
           .flatMap((entry) => (typeof entry?.tabella === 'string' && typeof entry.stato === 'string' ? [{ table: entry.tabella, state: entry.stato }] : []));
-        const said = answer.result._meta?.['mcp-legal-it/precisione'] as { effettiva?: unknown; accettata?: unknown } | undefined;
-        const grade = typeof said?.effettiva === 'string' ? { effective: said.effettiva, accepted: said.accettata !== undefined && said.accettata !== null } : null;
+        const said = answer.result._meta?.['mcp-legal-it/precisione'] as { effettiva?: unknown } | undefined;
+        const grade = typeof said?.effettiva === 'string' ? { effective: said.effettiva } : null;
         return { isError: answer.result.isError === true, text, warnings, grade, tables: Array.isArray(opened) ? opened.filter((table): table is string => typeof table === 'string') : [] };
       } finally {
         busy -= 1;
