@@ -2,11 +2,15 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, ServerContext, ServerOptions } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Asker, Outcome, Unconfirmed } from '../confirmation.js';
-import { AppClosed, NotLexCraft, type Core, type CoreAnswer } from './core.js';
+import { maybeWritten } from '../errors.js';
+import { AppClosed, NoReply, NotLexCraft, type Core, type CoreAnswer } from './core.js';
 import { askFile } from './files.js';
 import { TOOLS, checkArguments, needsYes, type CoreRequest, type ToolDef } from './tools.js';
 import { SOURCE_TOOLS, sourceRefusal } from './sourceTools.js';
 import { registerStudyTools } from './studyTools.js';
+import { CALCULATOR_INSTRUCTIONS, registerCalculatorTools } from './calculators/tools.js';
+import type { Bundle } from './calculators/bundle.js';
+import type { Engine } from './calculators/engine.js';
 
 /**
  * The local MCP's server (lexcraft-core's spec `2026-12-08-desktop-local-mcp-design.md`): the tools of `tools.ts`,
@@ -25,6 +29,7 @@ export const LOCAL_INSTRUCTIONS =
 export const APP_CLOSED = 'LexCraft è chiusa: aprila e riprova.';
 export const NOT_LEXCRAFT = 'All’indirizzo di LexCraft risponde un altro programma: non gli ho inviato nulla. Chiudi e riapri LexCraft, poi riprova.';
 const UNEXPECTED = 'Risposta inattesa da LexCraft: riprova tra poco.';
+const MAYBE_WRITTEN = maybeWritten('controlla con gli strumenti di lettura o nell’app');
 const AFTER_YES_UNREACHABLE = 'LexCraft non ha risposto dopo la conferma: l’operazione potrebbe essere avvenuta. Controlla nell’app prima di riprovare.';
 export const CANNOT_ASK = 'Questa app AI non può chiederti conferma, quindi da qui non si fa: fallo dall’app LexCraft.';
 const NOT_DONE = 'Non è stato fatto nulla: non hai confermato.';
@@ -73,6 +78,8 @@ export interface LocalOptions {
   access: 'full' | 'read' | null;
   /** Whether the app has the glosses on (its connection's answer): the gloss tool is listed only then. */
   glosses?: boolean;
+  /** The calculators this build ships and the process that runs them (G-872); null in a build, or an app, without. */
+  calculators?: { bundle: Bundle; engine: Engine } | null;
   asker: Asker;
   /** One line per call on stderr: the tool and how it went, never an argument. */
   log?: (line: string) => void;
@@ -80,17 +87,33 @@ export interface LocalOptions {
   options?: Pick<ServerOptions, 'requestState'>;
 }
 
-export function buildLocalServer({ core, access, glosses = false, asker, log = () => undefined, options }: LocalOptions): McpServer {
+export function buildLocalServer({ core, access, glosses = false, calculators = null, asker, log = () => undefined, options }: LocalOptions): McpServer {
   const server = new McpServer(
     { name: 'lexcraft-app', title: 'LexCraft (app)', version: '0.1.0' },
-    { capabilities: { tools: { listChanged: false } }, instructions: LOCAL_INSTRUCTIONS, ...options },
+    { capabilities: { tools: { listChanged: false } }, instructions: calculators ? LOCAL_INSTRUCTIONS + CALCULATOR_INSTRUCTIONS : LOCAL_INSTRUCTIONS, ...options },
   );
   const all = [...TOOLS, ...SOURCE_TOOLS];
   const tools = access === 'read' ? all.filter((tool) => tool.kind === 'read') : all;
   for (const tool of tools) register(server, tool, core, asker, log);
   // The study dossiers (T216): the online server's own tools, through the app's channel.
   registerStudyTools(server, core, access, asker, log, { glosses });
+  if (calculators) registerCalculatorTools(server, { core, ...calculators, access, run: (tool, handler) => guarded(tool, handler, log) });
   return server;
+}
+
+/** Runs a tool that is not a request of `tools.ts`: the app closed or replaced said as everywhere, one line of log. */
+async function guarded(tool: string, handler: () => Promise<CallToolResult>, log: (line: string) => void): Promise<CallToolResult> {
+  let outcome = 'ok';
+  try {
+    const result = await handler();
+    if (result.isError) outcome = 'refused';
+    return result;
+  } catch (error) {
+    outcome = error instanceof AppClosed ? 'app_closed' : error instanceof NotLexCraft ? 'not_lexcraft' : 'error';
+    return failure(error instanceof AppClosed ? APP_CLOSED : error instanceof NotLexCraft ? NOT_LEXCRAFT : UNEXPECTED);
+  } finally {
+    log(`[lexcraft-app] tool=${tool} outcome=${outcome}`);
+  }
 }
 
 async function callOne(core: Core, tool: string, request: CoreRequest, ticket?: string): Promise<CoreAnswer> {
@@ -123,6 +146,12 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
         else if (result.isError) outcome = 'refused';
         return result;
       } catch (error) {
+        // A write on its way when the app went, or that got no answer in time: it may have been done. One that waits
+        // for the yes says so itself, once the yes is given; before it nothing was written.
+        if (!readOnly && !needsYes(tool, args) && (error instanceof NoReply || (error instanceof AppClosed && error.midway))) {
+          outcome = 'no_answer';
+          return failure(MAYBE_WRITTEN);
+        }
         if (error instanceof AppClosed) {
           outcome = 'app_closed';
           return failure(APP_CLOSED);
@@ -201,7 +230,7 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
     try {
       answer = await callOne(core, def.name, request, ticket);
     } catch (error) {
-      if (error instanceof AppClosed || error instanceof NotLexCraft) return failure(AFTER_YES_UNREACHABLE);
+      if (error instanceof AppClosed || error instanceof NotLexCraft || error instanceof NoReply) return failure(AFTER_YES_UNREACHABLE);
       throw error;
     }
     return answer.status < 400 ? data(answer.body ?? { fatto: true }) : failure(refusal(answer));

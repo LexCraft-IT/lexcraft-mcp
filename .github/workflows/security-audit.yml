@@ -1,14 +1,18 @@
 name: Security Audit
 
 # What ships blocks; development tools are shown and never block (G-552).
+# A new advisory is about the dependencies, not about the pull request it happens to meet: a pull request runs this only
+# when it changes them, and once a day it runs on develop, where a new advisory shows within a day.
 
 on:
   pull_request:
     branches: [main, develop]
-  push:
-    branches: [main, develop]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/security-audit.yml'
   schedule:
-    - cron: '0 6 * * 1'  # Monday 06:00 UTC
+    - cron: '0 6 * * *'  # every day, 06:00 UTC, on develop
   workflow_dispatch:
 
 permissions:
@@ -19,8 +23,8 @@ jobs:
     name: npm audit, production dependencies
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - run: npm audit --omit=dev --audit-level=high
@@ -30,8 +34,8 @@ jobs:
     name: npm audit, development tools included (shown, never blocks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       # A finding becomes a warning on the run's summary page; the job itself stays green.

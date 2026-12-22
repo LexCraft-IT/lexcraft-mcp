@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
 import { ToolError } from '../errors.js';
+import { maybeWritten } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { TRASH_DAYS, cardDeletionMessage } from '../confirm.js';
 import type { Asker } from '../confirmation.js';
@@ -200,7 +201,10 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
       modulo === undefined ? 'lingo:cards:write' : `lingo:cards:write ${COURSE_CARD_SCOPE}`,
       '/lingo/cards',
       // With a module, a 409 is the module's card limit: a rule, not a change under the call.
-      { method: 'POST', body: { cards: schede, moduloId: modulo }, notFound: 'Modulo non trovato, oppure i percorsi non sono attivi.', conflictIsState: modulo !== undefined },
+      {
+        method: 'POST', body: { cards: schede, moduloId: modulo }, notFound: 'Modulo non trovato, oppure i percorsi non sono attivi.',
+        conflictIsState: modulo !== undefined, unreachable: maybeWritten('controlla con lexcraft_le_mie_card quali schede ci sono'),
+      },
     );
   if (!courseRules) {
     server.registerTool(
