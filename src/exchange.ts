@@ -1,7 +1,7 @@
 import type { Caller } from './auth.js';
 import { basicAuthorization } from './auth.js';
 import type { McpConfig } from './config.js';
-import { NoAnswer, ToolError, formatRenewal } from './errors.js';
+import { NoAnswer, ToolError, formatRenewal, isWriteScope, maybeWritten } from './errors.js';
 
 /** What each daily counter of the API counts, as the 429 message names it (apps/server, middleware/delegated.ts). */
 const QUOTA_WORDS: Record<string, string> = {
@@ -66,13 +66,15 @@ export async function callApi<T>(
   path: string,
   init: { method?: 'GET' | 'POST'; body?: unknown; /** What a 404 means for this call, when not "no such dossier". */ notFound?: string;
     /** Pass a 403's reason on: the route's own Italian words say what to do. */ forbiddenSays?: boolean;
-    /** What a call that got no answer means, when not "try again" (a deletion that may have happened). */ unreachable?: string;
+    /** What a call that got no answer means: a write says how to check whether it was done, never "try again". Without it
+     * a write says to check in LexCraft, a read to try again. */ unreachable?: string;
     /**
      * A 409 is a rule of the data's state (an exam already open, a programme complete, a limit reached), not a change
      * under the call: its reason goes as the server says it, never with «Riprova» (the courses, Percorsi M1).
      */ conflictIsState?: boolean;
   } = {},
 ): Promise<T> {
+  if (init.unreachable === undefined && isWriteScope(scope)) init = { ...init, unreachable: maybeWritten('controlla in LexCraft') };
   const apiToken = await exchange(config, caller, scope);
   let response: Response;
   try {
