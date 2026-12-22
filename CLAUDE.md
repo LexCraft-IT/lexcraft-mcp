@@ -83,7 +83,8 @@ for the old `omnilex_`/`lingolex_` names: there are no users yet. A Node/TypeScr
 - **Citations are the server's**, never rebuilt here (`tests/sourcesGolden.test.ts`). This server holds no legal fact of its own.
 - **Nothing is guessed**: a wrong dossier name is refused with the list of the user's dossiers.
 - **A write that got no answer (`NoAnswer`) may have happened**: say so and how to check, never
-  «riprova». The default words in `src/exchange.ts` still say it, so a write passes its own `unreachable`. Once a
+  «riprova». A tool that writes passes `unreachable: maybeWritten(…)` (`src/errors.ts`), naming the tool that shows
+  whether it was saved; without it a write scope gets the generic «controlla in LexCraft». Once a
   dossier exists its id reaches the model, whatever fails after.
 - **A tool behind a switch** is listed only while `GET /features` says so (`src/features.ts`), closed when it cannot say. The
   server's `instructions` stay under 600 characters and never name a tool the server lacks.
