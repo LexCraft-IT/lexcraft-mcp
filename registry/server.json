@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "it.lexcraft/lexcraft-web",
+  "title": "LexCraft",
+  "description": "Italian law: study dossiers of norms and case law checked at official sources, exam traces.",
+  "version": "1.76.0",
+  "websiteUrl": "https://lexcraft.it",
+  "repository": {
+    "url": "https://github.com/LexCraft-IT/lexcraft-mcp",
+    "source": "github"
+  },
+  "icons": [
+    { "src": "https://lexcraft.it/favicon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] },
+    { "src": "https://app.lexcraft.it/apple-touch-icon.png", "mimeType": "image/png", "sizes": ["180x180"] }
+  ],
+  "remotes": [
+    { "type": "streamable-http", "url": "https://app.lexcraft.it/mcp" }
+  ]
+}
