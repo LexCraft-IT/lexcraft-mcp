@@ -219,6 +219,24 @@ describe('the three tools', () => {
     expect(gradeSentence(null, 'Termini.\n  Precisione: ESATTO (termini di legge)')).toBeNull();
     expect(gradeSentence({ effective: 'BOH' }, 'Precisione: ESATTO')).toMatch(/solo una stima/);
   });
+
+  it('finds the grade in the answer\'s own words and in a declaration exact for a part alone (mcp-legal-it 3.0.1\'s texts)', () => {
+    const foi = 'Rivaluta un capitale.\nPrecisione: ESATTO (indici ISTAT ufficiali); INDICATIVO se la data richiesta è oltre l\'ultimo indice disponibile (usa\nl\'anno più prossimo).\n\nUsa questo quando: serve.';
+    expect(gradeSentence(null, foi, '{"avvertenza":"ATTENZIONE — indice FOI 12/2026 non disponibile: usato 10/2026. Risultato INDICATIVO"}')).toMatch(/^Questo risultato è indicativo/);
+    expect(gradeSentence(null, foi, '{"totale":1}')).toBe('Questo risultato può essere esatto solo in parte. Il calcolatore avverte: “INDICATIVO se la data richiesta è oltre l\'ultimo indice disponibile (usa l\'anno più prossimo)”.');
+    expect(gradeSentence(null, 'IMU.\nPrecisione: ESATTO per moltiplicatori catastali; INDICATIVO per aliquota (varia per comune).', '{}')).toContain('“INDICATIVO per aliquota (varia per comune)”');
+    expect(gradeSentence(null, 'Inail.\nPrecisione: INDICATIVO', 'Importo STIMATO con formula semplificata')).toMatch(/solo una stima/);
+    expect(gradeSentence({ effective: 'INDICATIVO' }, foi, 'Importo STIMATO')).toMatch(/solo una stima/);
+    // Ordinary words are no grade.
+    expect(gradeSentence(null, 'Preventivo.\nPrecisione: ESATTO (tabelle)', 'SPESE VIVE STIMATE: 27; netto_stimato')).toBeNull();
+    // The declaration ends with its paragraph.
+    expect(gradeSentence(null, 'X.\nPrecisione: ESATTO\nChaining: → altro (INDICATIVO)', '{}')).toBeNull();
+  });
+
+  it('tells the failure of a check as its outcome, not as a sum not made', () => {
+    expect(saidError('{"valido":false,"errore":"La partita IVA deve avere 11 cifre, trovate 10"}')).toBeNull();
+    expect(saidError('{"valido":true,"errore":"x"}')).toBe('x');
+  });
 });
 
 describe('the search', () => {
@@ -245,7 +263,7 @@ describe('the process', () => {
     engine?.close();
     fs.rmSync(base, { recursive: true, force: true });
   });
-  /** Answers as mcp-legal-it does; `lento` never does, `cade` ends the process. */
+  /** Answers as mcp-legal-it does; `lento` never does, `sordo` computes on and hears nothing, `cade` ends the process. */
   const start = (options: object = {}) => {
     const script = path.join(base, 'child.mjs');
     fs.writeFileSync(script, `import fs from 'node:fs'; import readline from 'node:readline';
@@ -254,7 +272,7 @@ log('start ' + process.env.LEGAL_TOOLS + ' ' + process.pid); fs.writeFileSync(${
 const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => { const m = JSON.parse(line); if (m.id === undefined) return;
   if (m.method === 'initialize') return say({ jsonrpc: '2.0', id: m.id, result: {} });
-  if (m.params.name === 'lento') return; if (m.params.name === 'cade') process.exit(1);
+  if (m.params.name === 'sordo') { for (const end = Date.now() + 5000; Date.now() < end;); } if (m.params.name === 'lento') return; if (m.params.name === 'cade') process.exit(1);
   say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params.name + JSON.stringify(m.params.arguments) }], isError: false, _meta: { 'mcp-legal-it/opened_tables': ['tegm'], 'mcp-legal-it/data_warnings': [{ tabella: 'tegm', stato: 'periodo_non_coperto' }, null], 'mcp-legal-it/precisione': { effettiva: 'INDICATIVO', accettata: 'INDICATIVO' } } } });
 }).on('close', () => { log('end'); process.exit(0); });`);
     engine = calculatorEngine({ command: process.execPath, args: [script], ...options });
@@ -304,6 +322,19 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
     await until(() => pids.every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
     await expect(running.run('b', {}, ['b'], null)).rejects.toBeInstanceOf(EngineFailed);
     expect(lines()).toHaveLength(2);
+  });
+
+  it('leaves none behind when one was told to stop and is still computing', async () => {
+    const running = start({ callTimeoutMs: 200 });
+    await expect(running.run('sordo', {}, ['sordo', 'a'], null)).rejects.toBeInstanceOf(EngineFailed);
+    await running.run('a', {}, ['sordo', 'a'], null);
+    const pids = lines().filter((line) => line.startsWith('start')).map((line) => Number(line.split(' ').at(-1)));
+    expect(pids).toHaveLength(2);
+    running.close();
+    // Before the two seconds after which it would have been killed anyway.
+    const closedAt = Date.now();
+    await until(() => pids.every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
+    expect(Date.now() - closedAt).toBeLessThan(1000);
   });
 
   it('is given no token, no proxy and no word of this process\'s environment', async () => {

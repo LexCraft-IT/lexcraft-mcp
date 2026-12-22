@@ -74,16 +74,30 @@ const GRADES: Record<string, string> = {
   STIMATO: 'Questo risultato è solo una stima, un ordine di grandezza: non usarlo in un atto senza verificarlo.',
 };
 
+/** What a calculator declares of itself: the paragraph after «Precisione:» in its description, on one line. */
+function declared(description: string): string {
+  const found = /^[ \t]*Precisione:[ \t]*([\s\S]*?)(?=\n[ \t]*\n|\n[ \t]*(?:Vigenza|Usa questo|NON usare|Chaining|Regime|Args|Nota|Fonte)\b|$(?![\s\S]))/m.exec(description);
+  return found ? found[1].replace(/\s+/g, ' ').trim() : '';
+}
+
 /**
- * The sentence a result worth less than exact always carries, whatever the AI asked or accepted: the grade of this very
- * answer, else the one the calculator declares in its description («Precisione: STIMATO …»). Null for an exact one.
+ * The sentence a result worth less than exact always carries, whatever the AI asked or accepted. mcp-legal-it says the
+ * grade in three places, and each counts: beside the answer (`grade`, for the state of its tables), in the answer's own
+ * words («Risultato INDICATIVO»: an index not out yet), in the calculator's description, which may be exact for a part
+ * alone («ESATTO per …; INDICATIVO per …»): that part is then told in its words. Null for an exact one.
  */
-export function gradeSentence(grade: EngineResult['grade'], description: string): string | null {
-  const worth = grade?.effective ?? /^[ \t]*Precisione:[ \t]*([A-ZÀ-Ý]+)/m.exec(description)?.[1] ?? 'ESATTO';
-  if (worth === 'ESATTO') return null;
-  const lowered = grade ? ' Vale meno di quanto il calcolatore dà di solito, per lo stato delle sue tabelle.' : '';
+export function gradeSentence(grade: EngineResult['grade'], description: string, answer = ''): string | null {
+  const itself = declared(description);
+  const first = /^[A-ZÀ-Ý]+/.exec(itself)?.[0] ?? 'ESATTO';
+  // Its capitals are its convention: «spese vive stimate» in a sentence is no grade.
+  const written = /\bSTIMAT[OA]\b/.test(answer) ? 'STIMATO' : /\bINDICATIV[OA]\b/.test(answer) ? 'INDICATIVO' : 'ESATTO';
+  const order = ['ESATTO', 'INDICATIVO', 'STIMATO'];
   // A grade that is not one of the three is still less than exact.
-  return `${GRADES[worth] ?? GRADES.STIMATO}${lowered}`;
+  const rank = (value: string) => (order.includes(value) ? order.indexOf(value) : 2);
+  const worth = Math.max(rank(grade?.effective ?? first), rank(written));
+  if (worth > 0) return `${GRADES[order[worth]]}${grade ? ' Vale meno di quanto il calcolatore dà di solito, per lo stato delle sue tabelle.' : ''}`;
+  const part = /\b(?:INDICATIVO|STIMATO)\b[^.;]*/.exec(itself)?.[0].trim();
+  return part ? `Questo risultato può essere esatto solo in parte. Il calcolatore avverte: “${part.slice(0, 300)}”.` : null;
 }
 
 /**
@@ -93,13 +107,14 @@ export function gradeSentence(grade: EngineResult['grade'], description: string)
  */
 export function saidError(answer: string): string | null {
   if (/^Errore\b/.test(answer)) return answer;
-  let body: { errore?: unknown; messaggio?: unknown; come_sbloccare?: unknown; valori_ammessi?: unknown } | null;
+  let body: { errore?: unknown; messaggio?: unknown; come_sbloccare?: unknown; valori_ammessi?: unknown; valido?: unknown } | null;
   try {
     body = JSON.parse(answer) as typeof body;
   } catch {
     return null;
   }
-  if (typeof body?.errore !== 'string') return null;
+  // «valido: false» is the outcome of a check (a VAT number of ten figures), and `errore` its reason.
+  if (typeof body?.errore !== 'string' || body.valido === false) return null;
   // The values it lists must not be read as a choice for the AI to make: which grade is enough is the lawyer's to say.
   if (/^accetta_precisione non valida/.test(body.errore)) return 'accetta_precisione ha un valore che non esiste: ripeti senza, si usa solo se l’utente ha detto che gli basta un risultato meno preciso';
   const allowed = Array.isArray(body.valori_ammessi) ? body.valori_ammessi.filter((value) => typeof value === 'string' || typeof value === 'number').join(', ') : '';
@@ -200,7 +215,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     await record(refused === null ? 'ok' : 'refused');
     if (refused !== null) return failure(`«${calculator.title}» non ha fatto il conto: ${refused.replace(/\.$/, '')}. Non dare tu un importo o un termine al suo posto.`);
     const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, result.warnings);
-    const sentence = gradeSentence(result.grade, bundle.definitions.get(nome)!.description);
+    const sentence = gradeSentence(result.grade, bundle.definitions.get(nome)!.description, result.text);
     const given = Object.entries(argomenti).map(([name, value]) => `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('; ');
     return text(
       [

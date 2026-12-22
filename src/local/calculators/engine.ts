@@ -65,7 +65,7 @@ class Child {
   private nextId = 0;
   private rest = '';
 
-  constructor(options: EngineOptions, readonly allowed: ReadonlySet<string>, readonly folder: string | null) {
+  constructor(options: EngineOptions, readonly allowed: ReadonlySet<string>, readonly folder: string | null, ended: (child: Child) => void) {
     this.process = spawn(options.command, options.args, {
       cwd: path.dirname(options.command),
       env: childEnvironment([...allowed], folder),
@@ -73,8 +73,8 @@ class Child {
       windowsHide: true,
     });
     const stopped = () => this.fail(new EngineFailed('stopped'));
-    this.process.once('error', stopped);
-    this.process.once('exit', stopped);
+    this.process.once('error', () => { stopped(); if (this.process.pid === undefined) ended(this); });
+    this.process.once('exit', () => { stopped(); ended(this); });
     this.process.stdin.on('error', stopped);
     // Drained and not kept: it could quote an argument.
     this.process.stderr.resume();
@@ -168,8 +168,8 @@ export function calculatorEngine(options: EngineOptions): Engine {
       // Started again when the lawyer has turned on one the running process was not given, or the folder changed.
       if (!child || child.gone || !child.allowed.has(name) || child.folder !== folder) {
         const former = child;
-        for (const other of alive) if (other.gone) alive.delete(other);
-        child = new Child(options, new Set(allowed), folder);
+        // Out of the set only once it has ended: one told to stop may still be computing.
+        child = new Child(options, new Set(allowed), folder, (ended) => alive.delete(ended));
         alive.add(child);
         // Another calculation may still be running in it: it ends with its own time.
         if (former && !former.gone) setTimeout(() => former.stop(), busy > 0 ? (options.callTimeoutMs ?? CALL_TIMEOUT_MS) : 0).unref();
