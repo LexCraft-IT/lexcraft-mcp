@@ -3,7 +3,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Core } from '../core.js';
 import type { Bundle, TableDates } from './bundle.js';
-import { EngineFailed, type Engine } from './engine.js';
+import { EngineFailed, type Engine, type EngineResult } from './engine.js';
 import { calculatorSearch } from './search.js';
 import { tooLarge } from './limits.js';
 
@@ -49,33 +49,44 @@ const text = (...values: string[]): CallToolResult => ({ content: values.map((va
 const failure = (value: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text: value }] });
 const day = (iso: string) => iso.split('-').reverse().join('/');
 
-const lastDay = (until: string, grace = 0) => new Date(Date.parse(`${until}T00:00:00Z`) + grace * 86_400_000).toISOString().slice(0, 10);
+/** mcp-legal-it's states of a table (3.0.1), in the lawyer's words; one it adds later is still a warning. */
+const STATES: Record<string, string> = {
+  scaduta: 'ATTENZIONE, periodo finito, da verificare',
+  periodo_non_coperto: 'ATTENZIONE, non arrivano al periodo chiesto',
+  non_verificata: 'ATTENZIONE, provenienza non verificata: controlla la fonte',
+};
 
-/** «tassi legali: validi fino al 31/12/2027», for each table a calculation read. */
-export function tableNotes(names: readonly string[], tables: ReadonlyMap<string, TableDates>, today: string): string[] {
-  return names.map((name) => {
+/**
+ * «tassi legali: valide fino al 31/12/2027», for each table a calculation read. Whether one is out of date is
+ * mcp-legal-it's to say, for the period asked: a sum on 2026 made in 2027 rests on a table that is good for it.
+ */
+export function tableNotes(names: readonly string[], tables: ReadonlyMap<string, TableDates>, warnings: EngineResult['warnings'] = []): string[] {
+  return [...new Set([...names, ...warnings.map((warning) => warning.table)])].map((name) => {
     const dates = tables.get(name);
-    const label = name.replaceAll('_', ' ');
-    if (dates?.until) return lastDay(dates.until, dates.grace) < today ? `${label}: ATTENZIONE, valide solo fino al ${day(dates.until)}, da verificare` : `${label}: valide fino al ${day(dates.until)}`;
-    return dates?.updated ? `${label}: aggiornate al ${day(dates.updated)}` : `${label}: senza data`;
+    const when = dates?.until ? `valide fino al ${day(dates.until)}` : dates?.updated ? `aggiornate al ${day(dates.updated)}` : 'senza data';
+    const warning = warnings.find((entry) => entry.table === name);
+    return `${name.replaceAll('_', ' ')}: ${when}${warning ? ` (${STATES[warning.state] ?? 'ATTENZIONE, da verificare'})` : ''}`;
   });
 }
 
-/** mcp-legal-it says some refusals as an answer: `{ "errore": … }`, or «Errore di validazione: …». Null when it is a sum. */
+/**
+ * mcp-legal-it says some refusals as an answer: `{ "errore": … }`, or «Errore di validazione: …». Null when it is a sum.
+ * Where `errore` is a code (`dati_non_affidabili`) the reason is in `messaggio`; its `come_sbloccare` speaks to who keeps
+ * the tables, and only the lower grade it would grant is told, for the lawyer to accept.
+ */
 export function saidError(answer: string): string | null {
   if (/^Errore\b/.test(answer)) return answer;
+  let body: { errore?: unknown; messaggio?: unknown; come_sbloccare?: unknown } | null;
   try {
-    const body = JSON.parse(answer) as { errore?: unknown } | null;
-    return typeof body?.errore === 'string' ? body.errore : null;
+    body = JSON.parse(answer) as typeof body;
   } catch {
     return null;
   }
+  if (typeof body?.errore !== 'string') return null;
+  const why = typeof body.messaggio === 'string' ? body.messaggio : body.errore;
+  const grade = /accetta_precisione: "(INDICATIVO|STIMATO)"/.exec(JSON.stringify(body.come_sbloccare ?? '').replaceAll('\\"', '"'))?.[1];
+  return grade ? `${why} Può darne uno ${grade}: chiedi all’utente se gli basta e, solo se dice di sì, ripeti con accetta_precisione "${grade}"` : why;
 }
-
-const localDay = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
 
 type Run = (name: string, handler: () => Promise<CallToolResult>) => Promise<CallToolResult>;
 
@@ -166,8 +177,8 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     }
     const refused = result.isError ? result.text : saidError(result.text);
     await record(refused === null ? 'ok' : 'refused');
-    if (refused !== null) return failure(`«${calculator.title}» non ha fatto il conto: ${refused}`);
-    const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, localDay());
+    if (refused !== null) return failure(`«${calculator.title}» non ha fatto il conto: ${refused.replace(/\.$/, '')}. Non dare tu un importo o un termine al suo posto.`);
+    const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, result.warnings);
     const given = Object.entries(argomenti).map(([name, value]) => `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('; ');
     return text(
       [
@@ -175,6 +186,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
         // A file's fields can be a whole act: they are in the file, not said twice.
         ...(writes ? [] : [`Dati usati: ${given || 'nessuno'}.`]),
         `Tabelle: ${notes.length > 0 ? notes.join('; ') : 'nessuna, il conto non dipende da dati che cambiano'}.`,
+        ...(result.grade ? [`Il risultato vale come ${result.grade.effective}, meno di quanto il calcolatore dà di solito${result.grade.accepted ? ', con il grado accettato in questa richiesta' : ''}: dillo.`] : []),
         ...(writes ? ['Il file non è cifrato: è in una cartella sul computer, che LexCraft svuota dopo 7 giorni. L’utente lo salvi dove gli serve.'] : []),
         `Nella risposta scrivi il nome del calcolatore, i dati usati e le date delle tabelle.`,
       ].join('\n'),
@@ -190,7 +202,7 @@ export function registerCalculatorTools(server: McpServer, { core, bundle, engin
     'lexcraft_usa_calcolatore',
     {
       title: 'Usa un calcolatore',
-      description: 'Esegue un calcolatore trovato con lexcraft_cerca_calcolatore. Il conto si fa sul computer, senza internet. La risposta dice quale calcolatore, con quali dati e fino a quando valgono le tabelle: riportalo all’utente. Se manca un dato, chiedilo invece di supporlo.',
+      description: 'Esegue un calcolatore trovato con lexcraft_cerca_calcolatore. Il conto si fa sul computer, senza internet. La risposta dice quale calcolatore, con quali dati e fino a quando valgono le tabelle: riportalo all’utente. Se manca un dato, chiedilo invece di supporlo. accetta_precisione si usa solo se l’utente ha detto che gli basta un risultato meno preciso.',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

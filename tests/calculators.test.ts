@@ -27,7 +27,7 @@ const bundle: Bundle = {
     definition('fine_pena', 'Data di fine pena', schema({ pena_totale_mesi: { type: 'number' } }, ['pena_totale_mesi'])),
     definition('esporta_atto_docx', 'Esporta un atto in Word', schema({ testo: { type: 'string' } }, ['testo'])),
   ]),
-  tables: new Map([['tassi_legali', { updated: '2026-12-22', until: '2027-12-31' }], ['tassi_mora', { updated: null, until: '2020-12-31' }], ['indici_foi', { updated: null, until: '2026-10-31', grace: 92 }]]),
+  tables: new Map([['tassi_legali', { updated: '2026-12-22', until: '2027-12-31' }], ['tassi_mora', { updated: null, until: '2020-12-31' }]]),
 };
 const calculator = (name: string, title: string, line: string, group: string, more: object = {}) => ({ name, title, line, group, on: true, writes: false, superseded: false, ...more });
 const TOOLS = [
@@ -142,7 +142,7 @@ describe('the three tools', () => {
   it('says a calculation was not done: its refusal, its silence, the app closed, an app without them', async () => {
     const refused = await connect({ engine: { run: async () => ({ isError: true, text: 'data non valida', tables: [] }) } });
     const args = { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } };
-    expect(await refused.call('lexcraft_usa_calcolatore', args)).toEqual({ error: true, text: '«Fine pena» non ha fatto il conto: data non valida' });
+    expect(await refused.call('lexcraft_usa_calcolatore', args)).toEqual({ error: true, text: '«Fine pena» non ha fatto il conto: data non valida. Non dare tu un importo o un termine al suo posto.' });
     expect(refused.calls.at(-1)?.options?.body).toMatchObject({ outcome: 'refused' });
     const silent = await connect({ engine: { run: async () => { throw new EngineFailed('stopped'); } } });
     expect((await silent.call('lexcraft_usa_calcolatore', args)).text).toMatch(/non è stato fatto nessun conto/);
@@ -155,7 +155,7 @@ describe('the three tools', () => {
     const args = { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } };
     for (const [text, said] of [['{"errore":"data non valida"}', 'data non valida'], ['Errore di validazione: riga 1', 'Errore di validazione: riga 1']]) {
       const { call, calls } = await connect({ engine: { run: async () => ({ isError: false, text, tables: [] }) } });
-      expect(await call('lexcraft_usa_calcolatore', args)).toEqual({ error: true, text: `«Fine pena» non ha fatto il conto: ${said}` });
+      expect(await call('lexcraft_usa_calcolatore', args)).toEqual({ error: true, text: `«Fine pena» non ha fatto il conto: ${said}. Non dare tu un importo o un termine al suo posto.` });
       expect(calls.at(-1)?.options?.body).toMatchObject({ outcome: 'refused' });
     }
     const busy = await connect({ answer: { status: 429, body: { detail: 'Troppe richieste: riprova tra un minuto.' } } });
@@ -173,12 +173,33 @@ describe('the three tools', () => {
     expect(tooLarge({ capitale: 2_500_000_000, importi_rate: 9_500, imposta_anno_precedente: 40_000, durata_mesi: 480, eredi: { coniuge: true, figli: 7 }, anno_fine: 2026, eta_vittima: 99, giorni_ritardo: 3650, n_interessati: 5_000_000, eta_figli: [3, 9] })).toBeNull();
   });
 
-  it('warns when a table is past its last day', () => {
-    expect(tableNotes(['tassi_mora', 'tassi_legali', 'altra'], bundle.tables, '2026-12-22')).toEqual([
-      'tassi mora: ATTENZIONE, valide solo fino al 31/12/2020, da verificare', 'tassi legali: valide fino al 31/12/2027', 'altra: senza data',
-    ]);
-    expect(tableNotes(['indici_foi'], bundle.tables, '2026-12-22')).toEqual(['indici foi: valide fino al 31/10/2026']);
-    expect(tableNotes(['indici_foi'], bundle.tables, '2027-02-01')[0]).toMatch(/ATTENZIONE/);
+  it('says of a table what mcp-legal-it says of it for the period asked, never by today\'s date alone', () => {
+    // A sum on 2020 made years later: covered, no warning.
+    expect(tableNotes(['tassi_mora', 'altra'], bundle.tables)).toEqual(['tassi mora: valide fino al 31/12/2020', 'altra: senza data']);
+    const warned = (state: string) => tableNotes(['tassi_mora'], bundle.tables, [{ table: 'tassi_mora', state }])[0];
+    expect(warned('scaduta')).toBe('tassi mora: valide fino al 31/12/2020 (ATTENZIONE, periodo finito, da verificare)');
+    expect(warned('periodo_non_coperto')).toContain('ATTENZIONE, non arrivano al periodo chiesto');
+    expect(warned('non_verificata')).toContain('provenienza non verificata');
+    expect(warned('uno_stato_nuovo')).toContain('ATTENZIONE, da verificare');
+  });
+
+  it('gives the reason of a refusal for its data, not its code nor its keeper\'s instructions, and leaves a lower grade to the lawyer', async () => {
+    const refusal = (more: string) => JSON.stringify({ errore: 'dati_non_affidabili', messaggio: 'Calcolo non eseguito: irpef_scaglioni risulta senza i dati del periodo richiesto.', come_sbloccare: `Dichiarare la tabella in mcp_legal_it/data/x.json.${more}` });
+    const args = { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } };
+    const answer = async (text: string) => (await (await connect({ engine: { run: async () => ({ isError: false, text, tables: [] }) } })).call('lexcraft_usa_calcolatore', args));
+    const plain = await answer(refusal(''));
+    expect(plain).toEqual({ error: true, text: '«Fine pena» non ha fatto il conto: Calcolo non eseguito: irpef_scaglioni risulta senza i dati del periodo richiesto. Non dare tu un importo o un termine al suo posto.' });
+    const negotiable = (await answer(refusal(' Oppure: accettare il grado INDICATIVO con `accetta_precisione: "INDICATIVO"`.'))).text;
+    expect(negotiable).toContain('chiedi all’utente se gli basta e, solo se dice di sì, ripeti con accetta_precisione "INDICATIVO"');
+    expect(negotiable).not.toContain('mcp_legal_it');
+  });
+
+  it('says when a result is worth less than usual, and that a lower grade was accepted', async () => {
+    const { call } = await connect({ engine: { run: async () => ({ isError: false, text: '{}', tables: ['tassi_mora'], warnings: [{ table: 'tassi_mora', state: 'scaduta' }], grade: { effective: 'INDICATIVO', accepted: true } }) } });
+    const said = (await call('lexcraft_usa_calcolatore', { nome: 'fine_pena', argomenti: { pena_totale_mesi: 1 } })).text;
+    expect(said).toContain('vale come INDICATIVO');
+    expect(said).toContain('con il grado accettato in questa richiesta');
+    expect(said).toContain('ATTENZIONE, periodo finito');
   });
 });
 
@@ -216,7 +237,7 @@ const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => { const m = JSON.parse(line); if (m.id === undefined) return;
   if (m.method === 'initialize') return say({ jsonrpc: '2.0', id: m.id, result: {} });
   if (m.params.name === 'lento') return; if (m.params.name === 'cade') process.exit(1);
-  say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params.name + JSON.stringify(m.params.arguments) }], isError: false, _meta: { 'mcp-legal-it/opened_tables': ['tegm'] } } });
+  say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params.name + JSON.stringify(m.params.arguments) }], isError: false, _meta: { 'mcp-legal-it/opened_tables': ['tegm'], 'mcp-legal-it/data_warnings': [{ tabella: 'tegm', stato: 'periodo_non_coperto' }, null], 'mcp-legal-it/precisione': { effettiva: 'INDICATIVO', accettata: 'INDICATIVO' } } } });
 }).on('close', () => { log('end'); process.exit(0); });`);
     engine = calculatorEngine({ command: process.execPath, args: [script], ...options });
     return engine;
@@ -229,7 +250,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => { const 
   it('starts at the first calculation, is kept for the next, and stops when left idle', async () => {
     const running = start({ idleMs: 150 });
     expect(lines()).toEqual([]);
-    expect(await running.run('a', { x: 1 }, ['a', 'b'], null)).toEqual({ isError: false, text: 'a{"x":1}', tables: ['tegm'] });
+    expect(await running.run('a', { x: 1 }, ['a', 'b'], null)).toEqual({ isError: false, text: 'a{"x":1}', tables: ['tegm'], warnings: [{ table: 'tegm', state: 'periodo_non_coperto' }], grade: { effective: 'INDICATIVO', accepted: true } });
     await running.run('b', {}, ['a', 'b'], null);
     expect(steps()).toEqual(['start a,b']);
     await until(() => lines().includes('end'));
