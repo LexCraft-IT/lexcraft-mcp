@@ -3,7 +3,7 @@ import { isInputRequiredResult } from '@modelcontextprotocol/server';
 import type { McpServer, CallToolResult, AuthInfo, InputRequiredResult } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth.js';
 import type { McpConfig } from '../config.js';
-import { NoAnswer, ToolError } from '../errors.js';
+import { NoAnswer, ToolError, maybeWritten } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { TRASH_DAYS, deletionMessage } from '../confirm.js';
 import type { Asker, Outcome, Unconfirmed } from '../confirmation.js';
@@ -90,6 +90,9 @@ const entryLine = (item: ApiDossierItem, all: ApiDossierItem[]): string => {
 };
 const UNREACHABLE_AFTER_CONFIRM =
   'LexCraft non ha risposto e non so se l’eliminazione è avvenuta: controlla il cestino di LexCraft prima di riprovare.';
+
+/** An entry or a note that may be in the dossier. */
+export const CHECK_DOSSIER = maybeWritten('controlla con lexcraft_leggi_dossier');
 
 /** The scopes each tool needs: the HTTP layer refuses a call whose token lacks one (403). */
 export const TOOL_SCOPES: Record<string, string[]> = {
@@ -416,6 +419,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig | null
           const created = await api.call<ApiDossier>(caller, 'dossier:write', '/dossiers', {
             method: 'POST',
             body: { name: nome, ...(descrizione ? { description: descrizione } : {}), kind: 'studio' },
+            unreachable: maybeWritten('controlla con lexcraft_elenca_dossier se il dossier c’è'),
           });
           const id = encodeURIComponent(created.id);
           // The steps can take minutes (a decision's lookup up to 100 s): a client that asked for progress hears before
@@ -576,7 +580,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig | null
           const found = await findDossier(api, caller, dossier, 'dossier:read', surface);
           const answer = await api.call<{ results: Record<string, unknown>[] }>(caller, 'dossier:write',
             `/dossiers/${encodeURIComponent(found.id)}/norms`,
-            { method: 'POST', body: { references: riferimenti } },
+            { method: 'POST', body: { references: riferimenti }, unreachable: CHECK_DOSSIER },
           );
           return data({ dossier: { id: found.id, nome: found.name }, esiti: answer.results });
         }),
@@ -610,7 +614,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig | null
           const found = await findDossier(api, caller, dossier, 'dossier:read', surface);
           const answer = await api.call<{ results: (Record<string, unknown> & { candidates?: unknown })[] }>(caller, 'dossier:write',
             `/dossiers/${encodeURIComponent(found.id)}/decisions`,
-            { method: 'POST', body: { references: sentenze } },
+            { method: 'POST', body: { references: sentenze }, unreachable: CHECK_DOSSIER },
           );
           // `candidates` repeats what `detail` already says in words (it is there for lexcraft_crea_dossier's answer).
           return data({ dossier: { id: found.id, nome: found.name }, esiti: answer.results.map(({ candidates: _, ...rest }) => rest) });
@@ -651,7 +655,7 @@ export function registerDossierTools(server: McpServer, config: McpConfig | null
             try {
               const created = await api.call<ApiDossierItem>(caller, 'dossier:write',
                 `/dossiers/${encodeURIComponent(found.id)}/notes`,
-                { method: 'POST', body: { text: testo, ...(voce ? { aboutItemId: voce } : {}) } },
+                { method: 'POST', body: { text: testo, ...(voce ? { aboutItemId: voce } : {}) }, unreachable: CHECK_DOSSIER },
               );
               entrate.push({ nota: i + 1, id: created.id, nota_su: created.about_item_id ?? null });
             } catch (error) {

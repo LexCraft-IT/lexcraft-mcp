@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, ServerContext, ServerOptions } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Asker, Outcome, Unconfirmed } from '../confirmation.js';
-import { AppClosed, NotLexCraft, type Core, type CoreAnswer } from './core.js';
+import { maybeWritten } from '../errors.js';
+import { AppClosed, NoReply, NotLexCraft, type Core, type CoreAnswer } from './core.js';
 import { askFile } from './files.js';
 import { TOOLS, checkArguments, needsYes, type CoreRequest, type ToolDef } from './tools.js';
 import { SOURCE_TOOLS, sourceRefusal } from './sourceTools.js';
@@ -28,6 +29,7 @@ export const LOCAL_INSTRUCTIONS =
 export const APP_CLOSED = 'LexCraft è chiusa: aprila e riprova.';
 export const NOT_LEXCRAFT = 'All’indirizzo di LexCraft risponde un altro programma: non gli ho inviato nulla. Chiudi e riapri LexCraft, poi riprova.';
 const UNEXPECTED = 'Risposta inattesa da LexCraft: riprova tra poco.';
+const MAYBE_WRITTEN = maybeWritten('controlla con gli strumenti di lettura o nell’app');
 const AFTER_YES_UNREACHABLE = 'LexCraft non ha risposto dopo la conferma: l’operazione potrebbe essere avvenuta. Controlla nell’app prima di riprovare.';
 export const CANNOT_ASK = 'Questa app AI non può chiederti conferma, quindi da qui non si fa: fallo dall’app LexCraft.';
 const NOT_DONE = 'Non è stato fatto nulla: non hai confermato.';
@@ -144,6 +146,12 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
         else if (result.isError) outcome = 'refused';
         return result;
       } catch (error) {
+        // A write on its way when the app went, or that got no answer in time: it may have been done. One that waits
+        // for the yes says so itself, once the yes is given; before it nothing was written.
+        if (!readOnly && !needsYes(tool, args) && (error instanceof NoReply || (error instanceof AppClosed && error.midway))) {
+          outcome = 'no_answer';
+          return failure(MAYBE_WRITTEN);
+        }
         if (error instanceof AppClosed) {
           outcome = 'app_closed';
           return failure(APP_CLOSED);
@@ -222,7 +230,7 @@ function register(server: McpServer, tool: ToolDef, core: Core, asker: Asker, lo
     try {
       answer = await callOne(core, def.name, request, ticket);
     } catch (error) {
-      if (error instanceof AppClosed || error instanceof NotLexCraft) return failure(AFTER_YES_UNREACHABLE);
+      if (error instanceof AppClosed || error instanceof NotLexCraft || error instanceof NoReply) return failure(AFTER_YES_UNREACHABLE);
       throw error;
     }
     return answer.status < 400 ? data(answer.body ?? { fatto: true }) : failure(refusal(answer));
