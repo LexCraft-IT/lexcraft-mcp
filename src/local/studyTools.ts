@@ -3,7 +3,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Caller } from '../auth.js';
 import type { Asker, Outcome } from '../confirmation.js';
-import { NoAnswer, ToolError } from '../errors.js';
+import { NoAnswer, ToolError, isWriteScope, maybeWritten } from '../errors.js';
 import { refuseAnswer } from '../exchange.js';
 import { DELETE_SCOPE, data, findDossier, registerDossierTools, type ApiInit, type DossierApi, type RunTool, type ToolAnswer } from '../tools/dossier.js';
 import { registerGlossTools, registerTextTool } from '../tools/glosses.js';
@@ -68,7 +68,7 @@ export function studyApi(core: Core): DossierApi {
       try {
         answer = await core.call(method, route, { query, body: init.body, tool: toolNow(), ticket, timeoutMs: STUDY_TIMEOUT_MS });
       } catch (error) {
-        if (error instanceof NoReply) throw new NoAnswer(init.unreachable ?? NO_REPLY);
+        if (error instanceof NoReply) throw new NoAnswer(init.unreachable ?? (isWriteScope(scope) ? maybeWritten('controlla in LexCraft') : NO_REPLY));
         // The app went while a write was on its way: it may have done it, so never «not done».
         if (error instanceof AppClosed && error.midway && method !== 'GET') throw new NoAnswer(init.unreachable ?? CLOSED_MIDWAY);
         throw error;

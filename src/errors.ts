@@ -10,6 +10,16 @@ export class ToolError extends Error {}
  */
 export class NoAnswer extends ToolError {}
 
+/**
+ * What a write that got no answer says: it may have been done, so the model checks first and never just repeats it
+ * (nothing makes a repeated write harmless: a second card or note would be made). `where` says how to check.
+ */
+export const maybeWritten = (where: string): string =>
+  `LexCraft non ha risposto e non so se è stato scritto: ${where} prima di riprovare.`;
+
+/** Whether a call under this scope changes something: some reads are POSTs, so the method does not say. */
+export const isWriteScope = (scope: string): boolean => /:(write|delete)\b/.test(scope);
+
 /** The renewal time, in Italian, from an ISO date. */
 export function formatRenewal(iso: string | null | undefined): string {
   if (!iso) return 'tra 24 ore';

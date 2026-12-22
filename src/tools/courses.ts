@@ -3,6 +3,7 @@ import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpConfig } from '../config.js';
 import { ToolError } from '../errors.js';
+import { maybeWritten } from '../errors.js';
 import { callApi } from '../exchange.js';
 import { data, findDossier, type RunTool } from './dossier.js';
 import { MATERIE } from './cards.js';
@@ -31,7 +32,7 @@ export const COURSE_TOOL_SCOPES: Record<string, string[]> = {
 
 const NOT_FOUND = 'Percorso non trovato: l’id non è di un percorso dell’utente (vedi lexcraft_percorsi), oppure i percorsi non sono attivi.';
 /** A write that got no answer may have happened: a retry would make a second course or module. */
-const UNREACHABLE = 'LexCraft non ha risposto e non so se è stato scritto: controlla con lexcraft_percorsi prima di riprovare.';
+const UNREACHABLE = maybeWritten('controlla con lexcraft_percorsi');
 /** S1's 409s are rules of the course's state (a programme complete, an exam open, too few cards), never «Riprova». */
 const WRITE = { method: 'POST' as const, notFound: NOT_FOUND, unreachable: UNREACHABLE, conflictIsState: true };
 

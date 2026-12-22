@@ -391,6 +391,17 @@ describe('the local MCP, over stdio', () => {
     expect(full.seen).toEqual([]);
   }, 30_000);
 
+  it('a write on its way when the app went may have been done: it says to check, a read to open LexCraft', async () => {
+    full.answers.set('POST /api/work/impegni', { status: 0, body: null, drop: true });
+    full.answers.set('GET /api/work/status', { status: 0, body: null, drop: true });
+    const client = await connect(socket);
+    const written = await client.callTool({ name: 'work_crea_impegno', arguments: { tipo: 'compito', titolo: '[PROVA]', pratica: 'P-001' } });
+    expect(written.isError).toBe(true);
+    expect(text(written)).toBe('LexCraft non ha risposto e non so se è stato scritto: controlla con gli strumenti di lettura o nell’app prima di riprovare.');
+    const noted = await client.callTool({ name: 'work_panoramica', arguments: {} });
+    expect(text(noted)).toBe('LexCraft è chiusa: aprila e riprova.');
+  }, 30_000);
+
   it('with the app closed: lists its tools, and each says to open LexCraft', async () => {
     const client = await connect(path.join(dir, 'nobody.sock'));
     expect((await client.listTools()).tools.length).toBeGreaterThan(40);
