@@ -46,7 +46,7 @@ LexCraft's two MCP servers, one package (T170, lexcraft-core's `docs/superpowers
 **LexCraft (web)** (`lexcraft-web`, this entry, online, OAuth): the user's study dossiers and Learn's cards, courses and
 traces; **LexCraft (app)** (`lexcraft-app`, `src/local/`, stdio, the desktop app's): Work and the practices, and
 (T214, lexcraft-core's `2026-12-21-local-mcp-sources-design.md`) the sources' reads in `src/local/sourceTools.ts`, at
-the local server's root (`root: true`), which follow the lawyer's switch «Fonti»: each server serves what its surface
+the local server's root (`root: true`), which follow the lawyer's switch «Fonti», and (G-872, lexcraft-core's `2026-12-21-app-calculators-design.md`) the calculators in `src/local/calculators/`: three tools before mcp-legal-it's 171, whose process starts at the first calculation, with the switches asked of the app at each call: each server serves what its surface
 does, so a lawyer with the app alone connects one server. Every name
 a client reads says LexCraft: the servers, `resource_name`, the tools' `lexcraft_` prefix (`work_` in the app), their
 descriptions and errors (`tests/exchange.names.test.ts`); the code and the repository keep their old names. No aliases

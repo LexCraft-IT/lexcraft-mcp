@@ -1,0 +1,189 @@
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import type { Core } from '../core.js';
+import type { Bundle, TableDates } from './bundle.js';
+import { EngineFailed, type Engine } from './engine.js';
+import { calculatorSearch } from './search.js';
+
+/**
+ * The lawyer's calculators behind three tools (G-872; lexcraft-core's spec `2026-12-21-app-calculators-design.md` §4):
+ * one finds the few that fit, one runs one, one runs the four that write a file. Listed one by one, the 171 would take
+ * some 146,000 tokens of every session. Which are on is asked of the app at each call, so a switch holds at once; a name
+ * that is off, unknown or of the network is refused here, before any process is started.
+ */
+export const CALCULATORS_PATH = '/__lexcraft/mcp/calculators';
+const WHERE = 'LexCraft, Impostazioni → Calcolatori per la tua IA';
+/** How many come back with their arguments: a definition is some 2 KB. */
+export const SHOWN = 4;
+
+interface AppCalculator {
+  name: string;
+  title: string;
+  line: string;
+  group: string;
+  on: boolean;
+  writes: boolean;
+  superseded: boolean;
+}
+interface State {
+  tools: AppCalculator[];
+  folder: string | null;
+}
+
+/** The app's answer, as far as it can be used: null when this app has no calculators (an older one answers 404). */
+export function parseState(status: number, body: unknown, bundle: Bundle): State | null {
+  if (status >= 400) return null;
+  const raw = body as { tools?: unknown; folder?: unknown } | null;
+  if (!Array.isArray(raw?.tools)) return null;
+  // Only what the bundled version has: its catalogue names no tool of the network.
+  const tools = (raw.tools as AppCalculator[]).filter((tool) => typeof tool?.name === 'string' && bundle.definitions.has(tool.name));
+  return tools.length > 0 ? { tools, folder: typeof raw.folder === 'string' ? raw.folder : null } : null;
+}
+
+export const CALCULATOR_INSTRUCTIONS =
+  ' Calcolatori: per ogni importo, termine, scadenza, interesse, compenso, imposta, quota, pena, sanzione o soglia, e per la bozza di un atto, chiama SEMPRE prima lexcraft_cerca_calcolatore, anche se sai già la risposta, ' +
+  'poi lexcraft_usa_calcolatore; non rispondere a memoria. Di’ all’utente quale calcolatore hai usato, con quali dati e fino a quando valgono le tabelle. Se non ce n’è uno adatto, dillo.';
+
+const text = (...values: string[]): CallToolResult => ({ content: values.map((value) => ({ type: 'text', text: value })) });
+const failure = (value: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text: value }] });
+const day = (iso: string) => iso.split('-').reverse().join('/');
+
+/** «tassi legali: validi fino al 31/12/2027», for each table a calculation read. */
+export function tableNotes(names: readonly string[], tables: ReadonlyMap<string, TableDates>, today: string): string[] {
+  return names.map((name) => {
+    const dates = tables.get(name);
+    const label = name.replaceAll('_', ' ');
+    if (dates?.until) return dates.until < today ? `${label}: ATTENZIONE, valide solo fino al ${day(dates.until)}, da verificare` : `${label}: valide fino al ${day(dates.until)}`;
+    return dates?.updated ? `${label}: aggiornate al ${day(dates.updated)}` : `${label}: senza data`;
+  });
+}
+
+const localDay = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+type Run = (name: string, handler: () => Promise<CallToolResult>) => Promise<CallToolResult>;
+
+export interface CalculatorToolsOptions {
+  core: Core;
+  bundle: Bundle;
+  engine: Engine;
+  /** `read`: not the tool that writes a file. */
+  access: 'full' | 'read' | null;
+  /** The server's own wrapping of a call: the app closed, the log line. */
+  run: Run;
+}
+
+export function registerCalculatorTools(server: McpServer, { core, bundle, engine, access, run }: CalculatorToolsOptions): void {
+  const ajv = new AjvJsonSchemaValidator();
+
+  const state = async (tool: string): Promise<State | null> => {
+    const answer = await core.call('GET', CALCULATORS_PATH, { tool });
+    return parseState(answer.status, answer.body, bundle);
+  };
+  const NONE = failure('In questa versione di LexCraft i calcolatori non ci sono.');
+
+  server.registerTool(
+    'lexcraft_cerca_calcolatore',
+    {
+      title: 'Cerca un calcolatore',
+      description:
+        'Primo passo per OGNI domanda di un avvocato su un importo, un termine o una scadenza, interessi e rivalutazione, compensi e parcelle, contributo unificato e atti giudiziari, danni, eredità e immobili, imposte, ' +
+        'licenziamento e lavoro, pene e prescrizione, soglie e quorum delle società, crisi d’impresa, data breach, sanzioni e informative privacy, BOT e BTP, codice fiscale e date, modelli e bozze di atti (decreto ingiuntivo, precetto, procura…). ' +
+        'Usalo anche quando sai già rispondere: i calcolatori hanno le tabelle aggiornate. Dà i pochi adatti, con i loro argomenti per lexcraft_usa_calcolatore, e dice se quello che serve c’è ma è spento. La ricerca resta sul computer.',
+      inputSchema: z.object({ cerca: z.string().min(2).max(300).describe('Che cosa calcolare, con le parole del diritto e senza nomi: «interessi di mora», «termine appello sentenza notificata», «quote di legittima»') }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ cerca }: { cerca: string }) => run('lexcraft_cerca_calcolatore', async () => {
+      const now = await state('lexcraft_cerca_calcolatore');
+      if (!now) return NONE;
+      const found = calculatorSearch(now.tools.map((tool) => ({ ...tool, description: bundle.definitions.get(tool.name)!.description })))(cerca);
+      const on = found.filter((tool) => tool.on).slice(0, SHOWN);
+      // One that is off is said only when it would have been among the first.
+      const off = found.slice(0, SHOWN).filter((tool) => !tool.on);
+      const spenti = off.map((tool) => ({ nome: tool.name, titolo: tool.title, riga: tool.line }));
+      if (on.length === 0 && off.length === 0) {
+        return text(`Nessun calcolatore di LexCraft è adatto a «${cerca}». Puoi riprovare una volta con altre parole; se non c’è, dillo all’utente e non presentare un conto tuo come fatto da un calcolatore.`);
+      }
+      return text(JSON.stringify({
+        adatti: on.map((tool) => {
+          const { description, input } = bundle.definitions.get(tool.name)!;
+          return { nome: tool.name, titolo: tool.title, usa_con: tool.writes ? 'lexcraft_crea_file_calcolatore' : 'lexcraft_usa_calcolatore', ...(tool.superseded ? { regime: 'previgente: solo per i casi che ancora lo seguono' } : {}), descrizione: description, argomenti: input };
+        }),
+        ...(spenti.length > 0 ? { spenti, come_accenderli: `L’utente li accende in ${WHERE}.` } : {}),
+        nota: 'Se nessuno fa quello che serve, dillo: non usarne uno diverso.',
+      }));
+    }),
+  );
+
+  const use = (tool: string, writes: boolean) => ({ nome, argomenti }: { nome: string; argomenti: Record<string, unknown> }) => run(tool, async () => {
+    const now = await state(tool);
+    if (!now) return NONE;
+    const calculator = now.tools.find((candidate) => candidate.name === nome);
+    if (!calculator) return failure('Questo calcolatore non esiste: cercalo con lexcraft_cerca_calcolatore e usa il suo «nome».');
+    if (!calculator.on) return failure(`Il calcolatore «${calculator.title}» è spento: l’utente lo accende in ${WHERE}. Diglielo; non fare il conto a memoria come se venisse da lì.`);
+    if (calculator.writes !== writes) {
+      return failure(calculator.writes ? `«${calculator.title}» crea un file: usa lexcraft_crea_file_calcolatore.` : `«${calculator.title}» non crea un file: usa lexcraft_usa_calcolatore.`);
+    }
+    const { input } = bundle.definitions.get(nome)!;
+    const unknown = Object.keys(argomenti).filter((name) => !Object.hasOwn((input.properties ?? {}) as object, name));
+    if (unknown.length > 0) return failure(`Argomenti che «${calculator.title}» non ha: ${unknown.join(', ')}. Ammessi: ${Object.keys((input.properties ?? {}) as object).join(', ')}.`);
+    const checked = ajv.getValidator(input)(argomenti);
+    if (!checked.valid) return failure(`Argomenti non validi per «${calculator.title}»: ${checked.errorMessage}. Lo schema è nella risposta di lexcraft_cerca_calcolatore.`);
+
+    const started = Date.now();
+    const record = (outcome: 'ok' | 'refused' | 'failed') =>
+      core.call('POST', CALCULATORS_PATH, { tool, body: { calculator: nome, outcome, durationMs: Date.now() - started } }).catch(() => undefined);
+    let result;
+    try {
+      result = await engine.run(nome, argomenti, now.tools.filter((candidate) => candidate.on).map((candidate) => candidate.name), now.folder);
+    } catch (error) {
+      await record('failed');
+      if (error instanceof EngineFailed) return failure('Il calcolatore non ha risposto: non è stato fatto nessun conto. Riprova una volta; se succede ancora, l’utente può riavviare LexCraft.');
+      throw error;
+    }
+    await record(result.isError ? 'refused' : 'ok');
+    if (result.isError) return failure(`«${calculator.title}» non ha fatto il conto: ${result.text}`);
+    const notes = tableNotes(result.tables.length > 0 ? result.tables : bundle.definitions.get(nome)!.tables, bundle.tables, localDay());
+    const given = Object.entries(argomenti).map(([name, value]) => `${name} = ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('; ');
+    return text(
+      [
+        `Fatto dal calcolatore «${calculator.title}» di LexCraft, sul computer dell’utente.`,
+        // A file's fields can be a whole act: they are in the file, not said twice.
+        ...(writes ? [] : [`Dati usati: ${given || 'nessuno'}.`]),
+        `Tabelle: ${notes.length > 0 ? notes.join('; ') : 'nessuna, il conto non dipende da dati che cambiano'}.`,
+        ...(writes ? ['Il file non è cifrato: è in una cartella sul computer, che LexCraft svuota dopo 7 giorni. L’utente lo salvi dove gli serve.'] : []),
+        `Nella risposta scrivi il nome del calcolatore, i dati usati e le date delle tabelle.`,
+      ].join('\n'),
+      result.text,
+    );
+  });
+  const inputSchema = z.object({
+    nome: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).describe('Il «nome» dato da lexcraft_cerca_calcolatore'),
+    argomenti: z.record(z.string(), z.unknown()).describe('Gli argomenti che quel calcolatore descrive, con i loro nomi'),
+  });
+
+  server.registerTool(
+    'lexcraft_usa_calcolatore',
+    {
+      title: 'Usa un calcolatore',
+      description: 'Esegue un calcolatore trovato con lexcraft_cerca_calcolatore. Il conto si fa sul computer, senza internet. La risposta dice quale calcolatore, con quali dati e fino a quando valgono le tabelle: riportalo all’utente. Se manca un dato, chiedilo invece di supporlo.',
+      inputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    use('lexcraft_usa_calcolatore', false),
+  );
+  if (access === 'read') return;
+  server.registerTool(
+    'lexcraft_crea_file_calcolatore',
+    {
+      title: 'Crea un file con un calcolatore',
+      description: 'Esegue un calcolatore che crea un file Word o Excel (un atto, la procura, la quotazione, l’analisi dei fornitori), trovato con lexcraft_cerca_calcolatore. Il file non è cifrato: finisce in una cartella di LexCraft sul computer, svuotata dopo 7 giorni. Solo se l’utente vuole il file.',
+      inputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    use('lexcraft_crea_file_calcolatore', true),
+  );
+}

@@ -7,6 +7,9 @@ import { askFile } from './files.js';
 import { TOOLS, checkArguments, needsYes, type CoreRequest, type ToolDef } from './tools.js';
 import { SOURCE_TOOLS, sourceRefusal } from './sourceTools.js';
 import { registerStudyTools } from './studyTools.js';
+import { CALCULATOR_INSTRUCTIONS, registerCalculatorTools } from './calculators/tools.js';
+import type { Bundle } from './calculators/bundle.js';
+import type { Engine } from './calculators/engine.js';
 
 /**
  * The local MCP's server (lexcraft-core's spec `2026-12-08-desktop-local-mcp-design.md`): the tools of `tools.ts`,
@@ -73,6 +76,8 @@ export interface LocalOptions {
   access: 'full' | 'read' | null;
   /** Whether the app has the glosses on (its connection's answer): the gloss tool is listed only then. */
   glosses?: boolean;
+  /** The calculators this build ships and the process that runs them (G-872); null in a build, or an app, without. */
+  calculators?: { bundle: Bundle; engine: Engine } | null;
   asker: Asker;
   /** One line per call on stderr: the tool and how it went, never an argument. */
   log?: (line: string) => void;
@@ -80,17 +85,33 @@ export interface LocalOptions {
   options?: Pick<ServerOptions, 'requestState'>;
 }
 
-export function buildLocalServer({ core, access, glosses = false, asker, log = () => undefined, options }: LocalOptions): McpServer {
+export function buildLocalServer({ core, access, glosses = false, calculators = null, asker, log = () => undefined, options }: LocalOptions): McpServer {
   const server = new McpServer(
     { name: 'lexcraft-app', title: 'LexCraft (app)', version: '0.1.0' },
-    { capabilities: { tools: { listChanged: false } }, instructions: LOCAL_INSTRUCTIONS, ...options },
+    { capabilities: { tools: { listChanged: false } }, instructions: calculators ? LOCAL_INSTRUCTIONS + CALCULATOR_INSTRUCTIONS : LOCAL_INSTRUCTIONS, ...options },
   );
   const all = [...TOOLS, ...SOURCE_TOOLS];
   const tools = access === 'read' ? all.filter((tool) => tool.kind === 'read') : all;
   for (const tool of tools) register(server, tool, core, asker, log);
   // The study dossiers (T216): the online server's own tools, through the app's channel.
   registerStudyTools(server, core, access, asker, log, { glosses });
+  if (calculators) registerCalculatorTools(server, { core, ...calculators, access, run: (tool, handler) => guarded(tool, handler, log) });
   return server;
+}
+
+/** Runs a tool that is not a request of `tools.ts`: the app closed or replaced said as everywhere, one line of log. */
+async function guarded(tool: string, handler: () => Promise<CallToolResult>, log: (line: string) => void): Promise<CallToolResult> {
+  let outcome = 'ok';
+  try {
+    const result = await handler();
+    if (result.isError) outcome = 'refused';
+    return result;
+  } catch (error) {
+    outcome = error instanceof AppClosed ? 'app_closed' : error instanceof NotLexCraft ? 'not_lexcraft' : 'error';
+    return failure(error instanceof AppClosed ? APP_CLOSED : error instanceof NotLexCraft ? NOT_LEXCRAFT : UNEXPECTED);
+  } finally {
+    log(`[lexcraft-app] tool=${tool} outcome=${outcome}`);
+  }
 }
 
 async function callOne(core: Core, tool: string, request: CoreRequest, ticket?: string): Promise<CoreAnswer> {
