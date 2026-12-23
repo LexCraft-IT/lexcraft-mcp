@@ -94,6 +94,8 @@ interface ApiCard {
   tipo?: string;
   domanda: string;
   createdAt: string;
+  /** Written with AI, as the server decides; absent from an older server. */
+  generataConIa?: boolean;
   ancore?: { normaKey: string; articleId: string; isPrimary: boolean }[];
 }
 
@@ -134,6 +136,7 @@ const cardSummary = (card: ApiCard) => {
     istituto: card.istituto,
     tipo: card.tipo ?? null,
     stato: card.stato,
+    ...(card.generataConIa ? { generata_con_ia: true } : {}),
     domanda: question,
     // The primary anchor first.
     ancore: anchors.map(anchorWords),
