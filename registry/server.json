@@ -3,7 +3,7 @@
   "name": "it.lexcraft/lexcraft-web",
   "title": "LexCraft",
   "description": "Italian law: study dossiers of norms and case law checked at official sources, exam traces.",
-  "version": "1.77.0",
+  "version": "1.78.0",
   "websiteUrl": "https://lexcraft.it",
   "repository": {
     "url": "https://github.com/LexCraft-IT/lexcraft-mcp",
