@@ -27,7 +27,7 @@
   `lexcraft_salva_card` (1–10 cards, always the user's drafts; anchors as
   references in words, which `apps/server` resolves and anchors with the
   official URN and the AKN fingerprint — the model never handles a hash),
-  `lexcraft_le_mie_card` (a light list, 50 a page: id, subject, institute, kind, state,
+  `lexcraft_le_mie_card` (a light list, 50 a page: id, subject, institute, kind, state, `generata_con_ia` when the server says so,
   the question's first 160 characters, the anchors in words, the date — never the answer
   or the explanation; whole cards ran to tens of thousands of tokens a page),
   `lexcraft_leggi_card` (1–10 cards whole, by id, through the same `GET /lingo/cards/:id`
