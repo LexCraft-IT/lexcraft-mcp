@@ -8,6 +8,7 @@ import { callApi } from '../exchange.js';
 import { TRASH_DAYS, cardDeletionMessage } from '../confirm.js';
 import type { Asker } from '../confirmation.js';
 import { CANNOT_ASK, DELETE_SCOPE, NO_PERMISSION, data, restorableUntil, unlessConfirmed, type RunTool } from './dossier.js';
+import { SUBJECT_IDS, SUBJECT_LABELS, subjectInput, subjectWords } from '../subjects.js';
 
 /**
  * The LingoLex study-card tools (second round, spec §6; the spike plan's Task
@@ -27,18 +28,10 @@ export const CARD_TOOL_SCOPES: Record<string, string[]> = {
   lexcraft_elimina_card: ['lingo:cards:read'],
 };
 
-export const MATERIE = ['DIRITTO_CIVILE', 'DIRITTO_PENALE', 'DIRITTO_AMMINISTRATIVO', 'DIRITTO_PROCESSUALE_CIVILE', 'DIRITTO_PROCESSUALE_PENALE'] as const;
 const TIPI = ['ISTITUTO_DEFINIZIONE', 'DISTINZIONE_CONCETTUALE', 'CASO_APPLICATIVO', 'REQUISITO_FORMA_ATTO'] as const;
 const STATI = ['BOZZA_PERSONALE', 'PROPOSTA_COMMUNITY', 'VALIDATA', 'DA_RIVEDERE', 'ARCHIVIATA'] as const;
 const PERSONAL = new Set(['BOZZA_PERSONALE', 'ARCHIVIATA']);
 
-const MATERIA_WORDS: Record<string, string> = {
-  DIRITTO_CIVILE: 'diritto civile',
-  DIRITTO_PENALE: 'diritto penale',
-  DIRITTO_AMMINISTRATIVO: 'diritto amministrativo',
-  DIRITTO_PROCESSUALE_CIVILE: 'diritto processuale civile',
-  DIRITTO_PROCESSUALE_PENALE: 'diritto processuale penale',
-};
 const STATO_WORDS: Record<string, string> = {
   BOZZA_PERSONALE: 'bozza',
   PROPOSTA_COMMUNITY: 'proposta alla community',
@@ -49,7 +42,7 @@ const STATO_WORDS: Record<string, string> = {
 
 const SCHEMA_TEXT = [
   'Una scheda di studio di Learn ha questi campi:',
-  `- materia (obbligatoria): ${MATERIE.join(', ')};`,
+  `- materia (obbligatoria), uno di questi codici: ${SUBJECT_IDS.map((id) => `${id} (${SUBJECT_LABELS[id]})`).join(', ')}; ALTRA_MATERIA solo se nessun’altra va bene;`,
   '- istituto (obbligatorio, fino a 200 caratteri): l’istituto giuridico, es. «Risoluzione per inadempimento»;',
   `- tipo (facoltativo, ISTITUTO_DEFINIZIONE se manca): ${TIPI.join(', ')};`,
   '- domanda (obbligatoria, fino a 2.000 caratteri) e risposta (obbligatoria, fino a 4.000);',
@@ -77,7 +70,7 @@ const anchorInput = z.object({
   principale: z.boolean().optional().describe('Se è l’ancora principale della scheda'),
 });
 const cardInput = z.object({
-  materia: z.enum(MATERIE),
+  materia: subjectInput,
   istituto: z.string().trim().min(1).max(200),
   tipo: z.enum(TIPI).optional(),
   domanda: z.string().trim().min(1).max(2000),
@@ -167,7 +160,7 @@ const cardLine = (card: ApiCard): string => {
   const primary = card.ancore?.find((a) => a.isPrimary) ?? card.ancore?.[0];
   const anchor = primary ? ` su ${articleWords(primary.articleId)}, ${actWords(primary.normaKey)}` : '';
   const date = new Date(card.createdAt).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Rome' });
-  return `Scheda di ${MATERIA_WORDS[card.materia] ?? 'materia non indicata'}${anchor}, ${STATO_WORDS[card.stato] ?? 'stato non indicato'}, creata il ${date} (${card.id.slice(0, 8)})`;
+  return `Scheda di ${subjectWords(card.materia) ?? 'materia non indicata'}${anchor}, ${STATO_WORDS[card.stato] ?? 'stato non indicato'}, creata il ${date} (${card.id.slice(0, 8)})`;
 };
 
 /**
@@ -240,7 +233,7 @@ export function registerCardTools(server: McpServer, config: McpConfig, run: Run
         `Le schede di studio dell’utente in breve, le più recenti prima, filtrabili per materia e stato (${CARDS_PER_PAGE} per pagina). ` +
         'Risposta e spiegazione con lexcraft_leggi_card.',
       inputSchema: z.object({
-        materia: z.enum(MATERIE).optional(),
+        materia: subjectInput.optional(),
         stato: z.enum(STATI).optional(),
         pagina: z.number().int().min(1).max(2000).optional().describe('La pagina, dalla 1'),
       }),
