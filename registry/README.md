@@ -18,7 +18,7 @@ schema `2025-12-11`.
 | `$schema` | `2025-12-11` |
 | `name`: reverse DNS of a namespace we prove, one `/` | `it.lexcraft/lexcraft-web`, proved by DNS on `lexcraft.it` |
 | `description`: 1 to 100 characters | 91 |
-| `version`: unique per publish, never republished; semver recommended | lexcraft-mcp's `version.txt` at the publish (1.77.0 today). A metadata-only change: `1.77.0-1` |
+| `version`: unique per publish, never republished; semver recommended | lexcraft-mcp's `version.txt` at the publish (1.78.0 today). A metadata-only change: `1.78.0-1` |
 | at least one remote, package or HTTPS `websiteUrl` | one remote, `streamable-http`, `https://app.lexcraft.it/mcp` |
 | the remote must be reachable from the internet | it is: `POST` without a token → 401 with `resource_metadata` (fixed in production on 21 Dec 2026) |
 | icons: HTTPS, `src` ≤ 255 characters, png/jpeg/svg/webp | `lexcraft.it/favicon.svg` (any), `app.lexcraft.it/apple-touch-icon.png` (180×180, checked) |

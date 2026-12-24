@@ -151,6 +151,17 @@ describe('lexcraft_le_mie_card', () => {
     await client.close();
   });
 
+  it('says which cards were written with AI, and nothing on the others', async () => {
+    env.stub.cards[1] = { ...env.stub.cards[1], generataConIa: true } as never;
+    const client = await connect();
+    const { schede } = JSON.parse(text(await client.callTool({ name: 'lexcraft_le_mie_card', arguments: {} })));
+    expect(schede[0]).not.toHaveProperty('generata_con_ia');
+    expect(schede[1].generata_con_ia).toBe(true);
+    const whole = JSON.parse(text(await client.callTool({ name: 'lexcraft_leggi_card', arguments: { schede: ['k2'] } })));
+    expect(whole.schede[0].generataConIa).toBe(true);
+    await client.close();
+  });
+
   it('never cuts a question inside a character outside the BMP', async () => {
     env.stub.cards = [{ ...env.stub.cards[1], domanda: `${'a'.repeat(QUESTION_PREVIEW - 1)}😀 e poi altro` }];
     const client = await connect();
