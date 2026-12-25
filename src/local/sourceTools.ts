@@ -75,6 +75,7 @@ export const SOURCE_TOOLS: ToolDef[] = [
       if (!body?.recognized || !body.parsed) {
         if (Array.isArray(body?.ambiguous)) return { fail: `Riferimento ambiguo: può essere ${body.ambiguous.map((c: { display?: string; name?: string }) => c.display ?? c.name).filter(Boolean).join('; ')}. Indica l’atto.` };
         if (body?.refusal === 'regional_law' || body?.refusal === 'provincial_law') return { fail: 'Leggi regionali e provinciali: LexCraft non le legge ancora.' };
+        if (body?.refusal === 'several_citations') return { fail: 'Ho trovato più citazioni: scrivine una sola.' };
         return { fail: 'Non ho riconosciuto la norma: scrivila come «art. 2043 c.c.» o «art. 3 l. 241/1990».' };
       }
       return post('/fetch_article_text', { ...body.parsed, ...(a.alla_data ? { version_date: a.alla_data } : {}) });

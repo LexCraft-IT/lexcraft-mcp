@@ -170,6 +170,15 @@ describe('the local MCP, over stdio', () => {
     expect(full.seen).toHaveLength(1);
   }, 30_000);
 
+  it('asks for one citation when the words hold two, in the search bar\'s sentence', async () => {
+    full.answers.set('POST /parse_query', { status: 200, body: { recognized: false, parsed: null, identifies_act: false, refusal: 'several_citations' } });
+    const client = await connect(socket);
+    const result = await client.callTool({ name: 'lexcraft_leggi_norma', arguments: { riferimento: 'art. 7 l. 241/1990 e art. 2043 c.c.' } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe('Ho trovato più citazioni: scrivine una sola.');
+    expect(full.seen).toHaveLength(1);
+  }, 30_000);
+
   it('searches the case law with only the fields given, and says a source\'s refusal in its words', async () => {
     full.answers.set('POST /search_decisions', { status: 503, body: { esito: 'fonte_non_raggiungibile' } });
     const client = await connect(socket);
