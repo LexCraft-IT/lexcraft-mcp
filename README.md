@@ -24,7 +24,7 @@
 | | LexCraft (web) | LexCraft (app) |
 |---|---|---|
 | **For** | study | the practice |
-| **Reaches** | study dossiers, Learn’s cards, exam traces | matters, calendar, documents; accounts; legislation and case law; study dossiers, marks and notes; calculators from app 0.5.1 |
+| **Reaches** | study dossiers, Learn’s cards, exam traces | matters, calendar, documents; accounts; legislation and case law; study dossiers, marks and notes; calculators from app 0.5.3 |
 | **Runs** | online, at `https://app.lexcraft.it/mcp` | on the lawyer’s computer, inside the [desktop app](https://github.com/LexCraft-IT/lexcraft-app) |
 | **Transport** | Streamable HTTP, with OAuth | stdio |
 | **Name** | `lexcraft-web` | `lexcraft-app` |
